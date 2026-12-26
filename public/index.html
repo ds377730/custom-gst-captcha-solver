@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GST CAPTCHA Solver - Browser-Only</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 800px; margin: 0 auto; padding: 2rem; background: #f8fafc; color: #1e293b; }
+  header { text-align: center; margin-bottom: 2rem; }
+  h1 { font-size: 1.75rem; margin-bottom: 0.5rem; color: #0f172a; }
+  .subtitle { color: #64748b; font-size: 0.95rem; }
+  .card { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin-bottom: 2rem; }
+  .status { padding: 0.875rem; border-radius: 8px; font-size: 0.9rem; margin-bottom: 1rem; display: none; }
+  .status.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  .status.err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  .status.warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+  .upload-area { border: 2px dashed #cbd5e1; border-radius: 8px; padding: 2rem; text-align: center; margin-bottom: 1rem; cursor: pointer; transition: border-color 0.2s; }
+  .upload-area:hover { border-color: #0ea5e9; }
+  .upload-area.drag-over { border-color: #0ea5e9; background: #f0f9ff; }
+  input[type="file"] { display: none; }
+  .captcha-preview { max-width: 300px; max-height: 120px; border: 1px solid #e2e8f0; border-radius: 6px; margin: 1rem 0; display: none; background: white; }
+  button { padding: 0.75rem 1.5rem; font-size: 0.95rem; border-radius: 8px; border: none; cursor: pointer; font-weight: 500; transition: all 0.2s; }
+  button.primary { background: #0ea5e9; color: white; }
+  button.primary:hover { background: #0284c7; }
+  button.primary:disabled { background: #94a3b8; cursor: not-allowed; }
+  button.secondary { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+  button.secondary:hover { background: #e2e8f0; }
+  .result { margin-top: 1.5rem; padding: 1rem; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; }
+  .result h3 { margin-bottom: 0.5rem; color: #0f172a; }
+  .result-value { font-size: 2rem; font-family: 'Courier New', monospace; font-weight: 700; color: #0ea5e9; }
+  .confidence { font-size: 0.9rem; color: #64748b; }
+  .digit-details { display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
+  .digit-badge { padding: 0.25rem 0.5rem; background: #e0f2fe; color: #0369a1; border-radius: 4px; font-size: 0.85rem; font-weight: 600; }
+  .model-status { font-size: 0.85rem; color: #64748b; margin-bottom: 1rem; }
+  .model-status span { font-weight: 600; }
+  .model-status.loading { color: #92400e; }
+  .model-status.ready { color: #166534; }
+  .model-status.error { color: #991b1b; }
+  .instructions { font-size: 0.9rem; color: #64748b; margin-top: 1rem; line-height: 1.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GST CAPTCHA Solver</h1>
+  <div class="subtitle">Browser-only custom CAPTCHA solver &mdash; trained on your labeled GST CAPTCHAs</div>
+</header>
+
+<div class="card">
+  <div class="model-status" id="model-status">
+    <span id="model-status-text">Loading model...</span>
+  </div>
+
+  <div class="upload-area" id="upload-area">
+    <p>Click to upload a GST CAPTCHA image, or drag and drop</p>
+    <input type="file" id="file-input" accept="image/*">
+  </div>
+
+  <img id="captcha-preview" class="captcha-preview" alt="CAPTCHA preview">
+
+  <button class="button primary" id="solve-btn" disabled>Solve CAPTCHA</button>
+
+  <div class="status" id="status"></div>
+
+  <div class="result" id="result" style="display: none;">
+    <h3>Solved CAPTCHA</h3>
+    <div class="result-value" id="result-text"></div>
+    <div class="confidence" id="result-confidence"></div>
+    <div class="digit-details" id="digit-details"></div>
+  </div>
+
+  <div class="instructions">
+    <p><strong>How it works:</strong> Upload a GST CAPTCHA image. The model removes the red skew line, segments individual digits, and classifies each one using your trained custom model.</p>
+    <p><strong>Model format:</strong> TensorFlow.js layers model (runs entirely in your browser &mdash; no server needed)</p>
+    <p><strong>To retrain:</strong> Label new CAPTCHAs in the labeling dashboard, run <code>npm run train</code>, then redeploy to GitHub Pages.</p>
+  </div>
+</div>
+
+<script type="module">
+  import { loadModel, solveCaptcha } from './inference.js';
+
+  const modelStatus = document.getElementById('model-status');
+  const modelStatusText = document.getElementById('model-status-text');
+  const uploadArea = document.getElementById('upload-area');
+  const fileInput = document.getElementById('file-input');
+  const captchaPreview = document.getElementById('captcha-preview');
+  const solveBtn = document.getElementById('solve-btn');
+  const status = document.getElementById('status');
+  const result = document.getElementById('result');
+  const resultText = document.getElementById('result-text');
+  const resultConfidence = document.getElementById('result-confidence');
+  const digitDetails = document.getElementById('digit-details');
+
+  let currentImage = null;
+
+  // Load model
+  modelStatus.className = 'model-status loading';
+  modelStatusText.textContent = 'Loading model...';
+
+  loadModel().then(() => {
+    modelStatus.className = 'model-status ready';
+    modelStatusText.textContent = 'Model ready';
+    solveBtn.disabled = false;
+  }).catch(err => {
+    modelStatus.className = 'model-status error';
+    modelStatusText.textContent = 'Model not found - train first with npm run train';
+    console.error(err);
+  });
+
+  // File input
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length > 0) handleFile(e.target.files[0]);
+  });
+
+  // Drag and drop
+  uploadArea.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadArea.classList.add('drag-over');
+  });
+
+  uploadArea.addEventListener('dragleave', () => {
+    uploadArea.classList.remove('drag-over');
+  });
+
+  uploadArea.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadArea.classList.remove('drag-over');
+    if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+  });
+
+  uploadArea.addEventListener('click', () => fileInput.click());
+
+  function handleFile(file) {
+    if (!file.type.startsWith('image/')) {
+      showStatus('Please select an image file', 'err');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        currentImage = img;
+        captchaPreview.src = e.target.result;
+        captchaPreview.style.display = 'block';
+        captchaPreview.width = img.width;
+        captchaPreview.height = img.height;
+        solveBtn.disabled = false;
+        result.style.display = 'none';
+        showStatus('', 'ok');
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  solveBtn.addEventListener('click', async () => {
+    if (!currentImage) return;
+
+    solveBtn.disabled = true;
+    solveBtn.textContent = 'Solving...';
+    result.style.display = 'none';
+
+    try {
+      const solution = await solveCaptcha(currentImage);
+      resultText.textContent = solution.text;
+      resultConfidence.textContent = `Confidence: ${(solution.confidence * 100).toFixed(1)}%`;
+
+      digitDetails.innerHTML = solution.digits.map(d =>
+        `<span class="digit-badge">${d.digit} (${(d.confidence * 100).toFixed(0)}%)</span>`
+      ).join('');
+
+      result.style.display = 'block';
+      showStatus(`Solved: ${solution.text}`, 'ok');
+    } catch (err) {
+      showStatus(`Error: ${err.message}`, 'err');
+      console.error(err);
+    } finally {
+      solveBtn.disabled = false;
+      solveBtn.textContent = 'Solve CAPTCHA';
+    }
+  });
+
+  function showStatus(msg, type) {
+    status.textContent = msg;
+    status.className = `status ${type}`;
+    status.style.display = msg ? 'block' : 'none';
+  }
+</script>
+</body>
+</html>

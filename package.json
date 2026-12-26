@@ -1,0 +1,19 @@
+{
+  "name": "custom-gst-captcha-solver",
+  "version": "1.0.0",
+  "description": "Browser-only custom GST CAPTCHA solver - trained on labeled CAPTCHA images",
+  "main": "src/train.js",
+  "scripts": {
+    "train": "node src/train.js",
+    "preprocess": "node src/preprocess.js",
+    "deploy": "gh-pages -d public"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.10.0",
+    "jimp": "^1.6.0",
+    "express": "^4.21.0"
+  },
+  "devDependencies": {
+    "gh-pages": "^6.1.0"
+  }
+}
