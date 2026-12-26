@@ -4,3 +4,5 @@ node_modules/
 public/processed/
 npm-debug.log*
 .DS_Store
+
+.vercel

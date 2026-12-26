@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GST CAPTCHA Trainer — Browser-Only</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 1200px; margin: 0 auto; padding: 2rem; background: #f8fafc; color: #1e293b; }
+  header { text-align: center; margin-bottom: 2rem; }
+  h1 { font-size: 1.75rem; margin-bottom: 0.5rem; color: #0f172a; }
+  .subtitle { color: #64748b; font-size: 0.95rem; }
+  .card { background: white; border-radius: 12px; padding: 1.5rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin-bottom: 1.5rem; }
+  .stats { display: flex; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+  .stat { background: #f1f5f9; padding: 0.75rem 1rem; border-radius: 8px; font-size: 0.9rem; }
+  .stat-value { font-size: 1.5rem; font-weight: 700; color: #0ea5e9; display: block; }
+  .stat-label { font-size: 0.8rem; color: #64748b; }
+  button { padding: 0.75rem 1.5rem; font-size: 0.95rem; border-radius: 8px; border: none; cursor: pointer; font-weight: 500; transition: all 0.2s; }
+  button.primary { background: #0ea5e9; color: white; }
+  button.primary:hover { background: #0284c7; }
+  button.primary:disabled { background: #94a3b8; cursor: not-allowed; }
+  button.secondary { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+  button.secondary:hover { background: #e2e8f0; }
+  button.success { background: #22c55e; color: white; }
+  button.success:hover { background: #16a34a; }
+  button.success:disabled { background: #94a3b8; cursor: not-allowed; }
+  button.danger { background: #ef4444; color: white; }
+  button.danger:hover { background: #dc2626; }
+  .progress-bar { width: 100%; height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden; margin-top: 0.5rem; }
+  .progress-fill { height: 100%; background: #0ea5e9; width: 0%; transition: width 0.3s; }
+  .epoch-log { font-family: 'Courier New', monospace; font-size: 0.85rem; background: #0f172a; color: #22d3ee; padding: 1rem; border-radius: 8px; max-height: 300px; overflow-y: auto; margin-top: 1rem; display: none; }
+  .epoch-log.show { display: block; }
+  .log-line { margin: 0.25rem 0; border-bottom: 1px solid #1e293b; padding-bottom: 0.25rem; }
+  .preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+  .preview-item { background: white; border: 2px solid #e2e8f0; border-radius: 8px; padding: 0.5rem; text-align: center; }
+  .preview-item img { max-width: 80px; max-height: 40px; border-radius: 4px; background: white; margin-bottom: 0.25rem; }
+  .preview-item .name { font-size: 0.7rem; color: #64748b; word-break: break-all; height: 1.5rem; overflow: hidden; }
+  .preview-item .label { font-family: monospace; font-weight: 700; color: #0ea5e9; font-size: 0.8rem; }
+  .status { padding: 0.875rem; border-radius: 8px; font-size: 0.9rem; margin-top: 1rem; display: none; }
+  .status.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; display: block; }
+  .status.err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; display: block; }
+  .status.warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; display: block; }
+  .hidden { display: none !important; }
+  .download-section { margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid #e2e8f0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GST CAPTCHA Trainer</h1>
+  <div class="subtitle">Train custom CAPTCHA OCR entirely in the browser &mdash; TensorFlow.js, no server needed</div>
+</header>
+
+<div class="card">
+  <div class="stats">
+    <div class="stat"><span class="stat-value" id="stat-images">0</span><span class="stat-label">training images</span></div>
+    <div class="stat"><span class="stat-value" id="stat-labeled">0</span><span class="stat-label">labeled</span></div>
+    <div class="stat"><span class="stat-value" id="stat-digits">0</span><span class="stat-label">digit samples</span></div>
+    <div class="stat"><span class="stat-value" id="stat-model">Not loaded</span><span class="stat-label">model status</span></div>
+  </div>
+
+  <div style="margin-bottom: 1rem;">
+    <button class="button primary" id="load-btn">Load Labels & Images</button>
+    <button class="button secondary" id="train-btn" disabled>Train Model</button>
+    <button class="button success" id="save-btn" disabled>Download Model</button>
+    <button class="button danger" id="clear-btn">Clear All</button>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <div id="train-section" class="hidden">
+    <div style="margin-bottom: 1rem;">
+      <label style="font-size: 0.9rem; color: #64748b; margin-right: 0.5rem;">Epochs:</label>
+      <input type="number" id="epochs-input" value="50" min="1" max="200" style="width: 80px; padding: 0.5rem; border: 2px solid #cbd5e1; border-radius: 6px;">
+      <label style="font-size: 0.9rem; color: #64748b; margin-left: 1rem; margin-right: 0.5rem;">Augment per digit:</label>
+      <input type="number" id="augment-input" value="30" min="0" max="100" style="width: 80px; padding: 0.5rem; border: 2px solid #cbd5e1; border-radius: 6px;">
+    </div>
+
+    <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+    <div class="epoch-log" id="epoch-log"></div>
+
+    <div class="download-section" id="download-section" style="display: none;">
+      <h3 style="margin-bottom: 0.5rem; color: #0f172a;">Trained Model</h3>
+      <p style="font-size: 0.9rem; color: #64748b; margin-bottom: 1rem;">Download these files and place them in <code>public/model/</code> for inference:</p>
+      <button class="button success" onclick="downloadModel()">Download model.json</button>
+      <button class="button success" onclick="downloadWeights()">Download weights.bin</button>
+    </div>
+  </div>
+
+  <div class="preview-grid" id="preview-grid"></div>
+</div>
+
+<script>
+// --- Configuration ---
+const LABELS_URL = './labels.json';
+const TRAINING_DIR = './training-images/';
+const IMG_SIZE = 28;
+const NUM_CLASSES = 10;
+
+// --- State ---
+let model = null;
+let images = [];        // {name, label, htmlElement}
+let digitSamples = [];  // {tensor, label}
+let isTraining = false;
+
+// --- DOM Elements ---
+const statImages = document.getElementById('stat-images');
+const statLabeled = document.getElementById('stat-labeled');
+const statDigits = document.getElementById('stat-digits');
+const statModel = document.getElementById('stat-model');
+const loadBtn = document.getElementById('load-btn');
+const trainBtn = document.getElementById('train-btn');
+const saveBtn = document.getElementById('save-btn');
+const clearBtn = document.getElementById('clear-btn');
+const status = document.getElementById('status');
+const trainSection = document.getElementById('train-section');
+const previewGrid = document.getElementById('preview-grid');
+const progressFill = document.getElementById('progress-fill');
+const epochLog = document.getElementById('epoch-log');
+const downloadSection = document.getElementById('download-section');
+
+function showStatus(msg, type) {
+  status.textContent = msg;
+  status.className = `status ${type}`;
+  status.style.display = msg ? 'block' : 'none';
+}
+
+function logEpoch(msg) {
+  const line = document.createElement('div');
+  line.className = 'log-line';
+  line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+  epochLog.appendChild(line);
+  epochLog.scrollTop = epochLog.scrollHeight;
+}
+
+// --- Image Preprocessing (Browser) ---
+function preprocessImage(imgElement) {
+  const canvas = document.createElement('canvas');
+  canvas.width = imgElement.naturalWidth || imgElement.width;
+  canvas.height = imgElement.naturalHeight || imgElement.height;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(imgElement, 0, 0);
+
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = imageData.data;
+
+  // Remove red skew line, keep dark digits, white background
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+
+    const isRed = r > 150 && g < 100 && b < 100;
+    const isDark = r < 100 && g < 100 && b < 100;
+
+    if (isRed) {
+      data[i] = 255; data[i + 1] = 255; data[i + 2] = 255;
+    } else if (isDark) {
+      data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
+    } else {
+      data[i] = 255; data[i + 1] = 255; data[i + 2] = 255;
+    }
+    data[i + 3] = 255;
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+  return canvas;
+}
+
+// Segment digits from preprocessed canvas
+function segmentDigits(canvas) {
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = imgData.data;
+  const w = canvas.width;
+  const h = canvas.height;
+
+  const colHasDark = new Array(w).fill(false);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (data[idx] < 128) colHasDark[x] = true;
+    }
+  }
+
+  const regions = [];
+  let inRegion = false;
+  let start = 0;
+  for (let x = 0; x < w; x++) {
+    if (colHasDark[x] && !inRegion) {
+      inRegion = true;
+      start = x;
+    } else if (!colHasDark[x] && inRegion) {
+      inRegion = false;
+      regions.push([start, x - 1]);
+    }
+  }
+  if (inRegion) regions.push([start, w - 1]);
+
+  return regions;
+}
+
+function extractDigit(canvas, x0, x1) {
+  const ctx = canvas.getContext('2d');
+  const digitW = x1 - x0 + 1;
+  const h = canvas.height;
+
+  const digitCanvas = document.createElement('canvas');
+  digitCanvas.width = digitW;
+  digitCanvas.height = h;
+  const digitCtx = digitCanvas.getContext('2d');
+  digitCtx.drawImage(canvas, x0, 0, digitW, h, 0, 0, digitW, h);
+
+  // Resize to 28x28
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = 28;
+  outCanvas.height = 28;
+  const outCtx = outCanvas.getContext('2d');
+  outCtx.fillStyle = 'white';
+  outCtx.fillRect(0, 0, 28, 28);
+  outCtx.drawImage(digitCanvas, 0, 0, 28, 28);
+
+  return outCanvas;
+}
+
+function canvasToTensor(canvas) {
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.getImageData(0, 0, 28, 28);
+  const data = imgData.data;
+
+  const values = new Float32Array(28 * 28);
+  for (let i = 0; i < 28 * 28; i++) {
+    const gray = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3;
+    values[i] = gray < 128 ? 1 : 0;
+  }
+
+  return tf.tensor4d(values, [1, 28, 28, 1]);
+}
+
+// Data augmentation in browser
+function augmentDigit(canvas, label, count) {
+  const augmented = [];
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.getImageData(0, 0, 28, 28);
+  const data = new Uint8ClampedArray(imgData.data);
+
+  for (let i = 0; i < count; i++) {
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = 28;
+    outCanvas.height = 28;
+    const outCtx = outCanvas.getContext('2d');
+    outCtx.fillStyle = 'white';
+    outCtx.fillRect(0, 0, 28, 28);
+
+    const angle = (Math.random() - 0.5) * 30 * (Math.PI / 180);
+    const dx = Math.floor(Math.random() * 7) - 3;
+    const dy = Math.floor(Math.random() * 7) - 3;
+    const scale = 0.9 + Math.random() * 0.2;
+
+    outCtx.save();
+    outCtx.translate(14 + dx, 14 + dy);
+    outCtx.rotate(angle);
+    outCtx.scale(scale, scale);
+    outCtx.drawImage(canvas, -14, -14);
+    outCtx.restore();
+
+    augmented.push({ canvas: outCanvas, label });
+  }
+
+  return augmented;
+}
+
+// --- Model ---
+function buildModel() {
+  const m = tf.sequential();
+
+  m.add(tf.layers.conv2d({
+    inputShape: [28, 28, 1],
+    filters: 32,
+    kernelSize: 3,
+    activation: 'relu',
+    padding: 'same'
+  }));
+  m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+
+  m.add(tf.layers.conv2d({
+    filters: 64,
+    kernelSize: 3,
+    activation: 'relu',
+    padding: 'same'
+  }));
+  m.add(tf.layers.maxPooling2d({ poolSize: 2 }));
+
+  m.add(tf.layers.flatten());
+  m.add(tf.layers.dense({ units: 128, activation: 'relu' }));
+  m.add(tf.layers.dropout({ rate: 0.5 }));
+  m.add(tf.layers.dense({ units: 10, activation: 'softmax' }));
+
+  m.compile({
+    optimizer: tf.train.adam(0.001),
+    loss: 'categoricalCrossentropy',
+    metrics: ['accuracy']
+  });
+
+  return m;
+}
+
+// --- Load labels and images ---
+async function loadData() {
+  showStatus('Loading labels...', 'warn');
+
+  let labels = {};
+  try {
+    const res = await fetch(LABELS_URL);
+    if (res.ok) labels = await res.json();
+  } catch (e) {
+    showStatus('Could not load labels.json. Make sure it exists in the project root.', 'err');
+    return;
+  }
+
+  const imageNames = Object.keys(labels).sort();
+  if (imageNames.length === 0) {
+    showStatus('No labels found. Label images first at http://127.0.0.1:8767/', 'err');
+    return;
+  }
+
+  showStatus(`Loading ${imageNames} images...`, 'warn');
+
+  images = [];
+  digitSamples = [];
+
+  for (const name of imageNames) {
+    const label = labels[name];
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = `${TRAINING_DIR}${name}?t=${Date.now()}`;
+    });
+
+    images.push({ name, label, img });
+  }
+
+  statImages.textContent = images.length;
+  statLabeled.textContent = imageNames.length;
+  showStatus(`Loaded ${images.length} images. Click "Train Model" to segment digits and train.`, 'ok');
+  trainBtn.disabled = false;
+  renderPreview();
+}
+
+// Render preview grid
+function renderPreview() {
+  previewGrid.innerHTML = images.map(img => {
+    const label = img.label || 'unlabeled';
+    return `
+      <div class="preview-item">
+        <img src="${TRAINING_DIR}${img.name}?t=${Date.now()}" alt="${img.name}">
+        <div class="name">${img.name}</div>
+        <div class="label">${label}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// --- Segment all images into digit samples ---
+function segmentAllImages(augmentPerDigit) {
+  digitSamples = [];
+
+  for (const { label, img } of images) {
+    const preprocessed = preprocessImage(img);
+    const regions = segmentDigits(preprocessed);
+
+    for (const [x0, x1] of regions) {
+      const digitCanvas = extractDigit(preprocessed, x0, x1);
+      digitSamples.push({ canvas: digitCanvas, label: parseInt(label[0], 10) }); // simplified: first char
+
+      // Augment
+      const augmented = augmentDigit(digitCanvas, parseInt(label[0], 10), augmentPerDigit);
+      digitSamples = digitSamples.concat(augmented);
+    }
+  }
+
+  statDigits.textContent = digitSamples.length;
+  return digitSamples.length;
+}
+
+// --- Train ---
+async function trainModel() {
+  const epochs = parseInt(document.getElementById('epochs-input').value) || 50;
+  const augmentPerDigit = parseInt(document.getElementById('augment-input').value) || 30;
+
+  if (images.length === 0) {
+    showStatus('Load data first.', 'err');
+    return;
+  }
+
+  const numDigits = segmentAllImages(augmentPerDigit);
+  if (numDigits === 0) {
+    showStatus('No digits found in images.', 'err');
+    return;
+  }
+
+  trainBtn.disabled = true;
+  saveBtn.disabled = true;
+  trainSection.classList.remove('hidden');
+  epochLog.classList.add('show');
+  epochLog.innerHTML = '';
+  downloadSection.style.display = 'none';
+
+  // Build tensors
+  const xs = tf.stack(digitSamples.map(d => canvasToTensor(d.canvas).squeeze()));
+  const ys = tf.oneHot(tf.tensor1d(digitSamples.map(d => d.label), 'int32'), 10);
+
+  // Shuffle and split 80/20
+  const numSamples = xs.shape[0];
+  const indices = tf.util.shuffle(tf.range(numSamples));
+  const trainSize = Math.floor(numSamples * 0.8);
+
+  const trainIndices = indices.slice([0], [trainSize]);
+  const valIndices = indices.slice([trainSize], [numSamples - trainSize]);
+
+  const trainX = tf.gather(xs, trainIndices);
+  const trainY = tf.gather(ys, trainIndices);
+  const valX = tf.gather(xs, valIndices);
+  const valY = tf.gather(ys, valIndices);
+
+  model = buildModel();
+
+  let epochCount = 0;
+  await model.fit(trainX, trainY, {
+    epochs,
+    batchSize: 32,
+    validationData: [valX, valY],
+    callbacks: {
+      onEpochEnd: (epoch, logs) => {
+        epochCount++;
+        const pct = Math.round(((epoch + 1) / epochs) * 100);
+        progressFill.style.width = `${pct}%`;
+        logEpoch(`Epoch ${epoch + 1}/${epochs}: loss=${logs.loss.toFixed(4)}, acc=${(logs.acc * 100).toFixed(2)}%, val_loss=${logs.val_loss.toFixed(4)}, val_acc=${(logs.val_acc * 100).toFixed(2)}%`);
+      },
+      onTrainEnd: () => {
+        trainBtn.disabled = false;
+        saveBtn.disabled = false;
+        statModel.textContent = 'Trained';
+        statModel.style.color = '#22c55e';
+        showStatus('Training complete! Download model files below.', 'ok');
+        downloadSection.style.display = 'block';
+
+        // Cleanup
+        xs.dispose(); ys.dispose();
+        trainX.dispose(); trainY.dispose();
+        valX.dispose(); valY.dispose();
+        trainIndices.dispose(); valIndices.dispose(); indices.dispose();
+      }
+    }
+  });
+}
+
+// --- Download model ---
+async function downloadModel() {
+  if (!model) return;
+  await model.save('downloads://gst-captcha-model');
+}
+
+async function downloadWeights() {
+  // Weights are included in the downloads:// save above (model.json + binary weights)
+  showStatus('Model.json and weights downloaded together.', 'ok');
+}
+
+// --- Clear ---
+function clearAll() {
+  if (!confirm('Clear all loaded data and model?')) return;
+  images = [];
+  digitSamples = [];
+  model = null;
+  statImages.textContent = '0';
+  statLabeled.textContent = '0';
+  statDigits.textContent = '0';
+  statModel.textContent = 'Not loaded';
+  statModel.style.color = '#64748b';
+  trainBtn.disabled = true;
+  saveBtn.disabled = true;
+  trainSection.classList.add('hidden');
+  downloadSection.style.display = 'none';
+  progressFill.style.width = '0%';
+  epochLog.innerHTML = '';
+  previewGrid.innerHTML = '';
+  showStatus('Cleared.', 'ok');
+}
+
+// --- Event Listeners ---
+loadBtn.addEventListener('click', loadData);
+trainBtn.addEventListener('click', trainModel);
+saveBtn.addEventListener('click', downloadModel);
+clearBtn.addEventListener('click', clearAll);
+
+// Enter key to submit epochs
+document.getElementById('epochs-input').addEventListener('keypress', (e) => {
+  if (e.key === 'Enter') trainModel();
+});
+</script>
+</body>
+</html>

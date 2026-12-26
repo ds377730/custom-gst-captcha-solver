@@ -3,189 +3,497 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GST CAPTCHA Solver - Browser-Only</title>
+<title>GST CAPTCHA Labeling Dashboard</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: system-ui, -apple-system, sans-serif; max-width: 800px; margin: 0 auto; padding: 2rem; background: #f8fafc; color: #1e293b; }
+  body { font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 1400px; margin: 0 auto; padding: 2rem; background: #f8fafc; color: #1e293b; }
   header { text-align: center; margin-bottom: 2rem; }
   h1 { font-size: 1.75rem; margin-bottom: 0.5rem; color: #0f172a; }
   .subtitle { color: #64748b; font-size: 0.95rem; }
-  .card { background: white; border-radius: 12px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin-bottom: 2rem; }
-  .status { padding: 0.875rem; border-radius: 8px; font-size: 0.9rem; margin-bottom: 1rem; display: none; }
-  .status.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
-  .status.err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
-  .status.warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
-  .upload-area { border: 2px dashed #cbd5e1; border-radius: 8px; padding: 2rem; text-align: center; margin-bottom: 1rem; cursor: pointer; transition: border-color 0.2s; }
-  .upload-area:hover { border-color: #0ea5e9; }
-  .upload-area.drag-over { border-color: #0ea5e9; background: #f0f9ff; }
-  input[type="file"] { display: none; }
-  .captcha-preview { max-width: 300px; max-height: 120px; border: 1px solid #e2e8f0; border-radius: 6px; margin: 1rem 0; display: none; background: white; }
-  button { padding: 0.75rem 1.5rem; font-size: 0.95rem; border-radius: 8px; border: none; cursor: pointer; font-weight: 500; transition: all 0.2s; }
+  .tabs { display: flex; gap: 0.5rem; justify-content: center; margin-bottom: 2rem; border-bottom: 2px solid #e2e8f0; }
+  .tab { padding: 0.75rem 1.5rem; background: transparent; border: none; border-bottom: 3px solid transparent; cursor: pointer; font-size: 0.95rem; color: #64748b; transition: all 0.2s; }
+  .tab:hover { color: #0ea5e9; }
+  .tab.active { color: #0ea5e9; border-bottom-color: #0ea5e9; font-weight: 600; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card { background: white; border-radius: 12px; padding: 1.5rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin-bottom: 1.5rem; }
+  .stats { display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: #64748b; }
+  .controls { display: flex; gap: 0.75rem; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; }
+  button { padding: 0.625rem 1.25rem; font-size: 0.9rem; border-radius: 8px; border: none; cursor: pointer; font-weight: 500; transition: all 0.2s; }
   button.primary { background: #0ea5e9; color: white; }
   button.primary:hover { background: #0284c7; }
   button.primary:disabled { background: #94a3b8; cursor: not-allowed; }
   button.secondary { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
   button.secondary:hover { background: #e2e8f0; }
-  .result { margin-top: 1.5rem; padding: 1rem; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0; }
-  .result h3 { margin-bottom: 0.5rem; color: #0f172a; }
-  .result-value { font-size: 2rem; font-family: 'Courier New', monospace; font-weight: 700; color: #0ea5e9; }
-  .confidence { font-size: 0.9rem; color: #64748b; }
-  .digit-details { display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
-  .digit-badge { padding: 0.25rem 0.5rem; background: #e0f2fe; color: #0369a1; border-radius: 4px; font-size: 0.85rem; font-weight: 600; }
-  .model-status { font-size: 0.85rem; color: #64748b; margin-bottom: 1rem; }
-  .model-status span { font-weight: 600; }
-  .model-status.loading { color: #92400e; }
-  .model-status.ready { color: #166534; }
-  .model-status.error { color: #991b1b; }
-  .instructions { font-size: 0.9rem; color: #64748b; margin-top: 1rem; line-height: 1.5; }
+  button.danger { background: #fecaca; color: #991b1b; border: 1px solid #fca5a5; }
+  button.danger:hover { background: #fca5a5; }
+  button.danger:disabled { background: #f1f5f9; color: #cbd5e1; cursor: not-allowed; }
+  button.confirm { background: #dc2626; color: white; border: 2px solid #991b1b; }
+  button.confirm:hover { background: #991b1b; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 1rem; }
+  .grid-item { background: white; border: 2px solid #e2e8f0; border-radius: 10px; padding: 1rem; text-align: center; transition: all 0.2s; position: relative; }
+  .grid-item:hover { border-color: #0ea5e9; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(14, 165, 233, 0.15); }
+  .grid-item.labeled { border-color: #22c55e; }
+  .grid-item.unlabeled { border-color: #f59e0b; }
+  .grid-item img { max-width: 140px; max-height: 60px; border-radius: 6px; background: white; margin-bottom: 0.75rem; cursor: pointer; }
+  .grid-item .name { font-family: monospace; font-size: 0.7rem; color: #94a3b8; margin-bottom: 0.5rem; word-break: break-all; height: 2.5rem; overflow: hidden; }
+  .grid-item .label-badge { font-family: 'Courier New', monospace; font-weight: 700; padding: 0.375rem 0.75rem; border-radius: 6px; font-size: 0.9rem; }
+  .grid-item .label-badge.labeled { background: #dcfce7; color: #166534; }
+  .grid-item .label-badge.unlabeled { background: #fef3c7; color: #92400e; }
+  .grid-item .delete-btn { position: absolute; top: 0.5rem; right: 0.5rem; background: #fee2e2; color: #991b1b; border: none; border-radius: 4px; padding: 0.25rem; cursor: pointer; font-size: 0.75rem; opacity: 0; transition: opacity 0.2s; }
+  .grid-item:hover .delete-btn { opacity: 1; }
+  .delete-btn:hover { background: #fca5a5; }
+  .upload-area { border: 2px dashed #cbd5e1; border-radius: 10px; padding: 2rem; text-align: center; margin-bottom: 1rem; cursor: pointer; transition: border-color 0.2s; }
+  .upload-area:hover { border-color: #0ea5e9; }
+  .upload-area.drag-over { border-color: #0ea5e9; background: #f0f9ff; }
+  input[type="file"] { display: none; }
+  .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; }
+  .modal.active { display: flex; }
+  .modal-content { background: white; border-radius: 12px; padding: 2rem; max-width: 400px; width: 90%; max-height: 90vh; overflow-y: auto; }
+  .modal h3 { margin-bottom: 1rem; color: #0f172a; }
+  .modal-inputs { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.5rem; }
+  .modal-inputs input { padding: 0.75rem; font-size: 1rem; border: 2px solid #cbd5e1; border-radius: 8px; text-transform: uppercase; letter-spacing: 0.05em; font-family: monospace; text-align: center; }
+  .modal-inputs input:focus { outline: none; border-color: #0ea5e9; }
+  .modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; }
+  .status { padding: 0.875rem; border-radius: 8px; font-size: 0.9rem; margin-top: 1rem; display: none; }
+  .status.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; display: block; }
+  .status.err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; display: block; }
+  .large-preview { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.9); z-index: 2000; display: none; align-items: center; justify-content: center; cursor: zoom-out; }
+  .large-preview.active { display: flex; }
+  .large-preview img { max-width: 90vw; max-height: 80vh; border: 4px solid white; border-radius: 8px; }
+  .large-preview .close { position: absolute; top: 1rem; right: 1rem; color: white; font-size: 1.5rem; font-weight: bold; cursor: pointer; background: rgba(0,0,0,0.5); border-radius: 50%; padding: 0.5rem; }
+  .empty-state { text-align: center; padding: 3rem; color: #94a3b8; }
+  .empty-state p { margin-bottom: 1rem; }
 </style>
 </head>
 <body>
 <header>
-  <h1>GST CAPTCHA Solver</h1>
-  <div class="subtitle">Browser-only custom CAPTCHA solver &mdash; trained on your labeled GST CAPTCHAs</div>
+  <h1>GST CAPTCHA Labeling Dashboard</h1>
+  <div class="subtitle">Label CAPTCHA images for custom OCR training &mdash; all numeric, centered, red skew line</div>
 </header>
 
-<div class="card">
-  <div class="model-status" id="model-status">
-    <span id="model-status-text">Loading model...</span>
-  </div>
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('training')">Training &mdash; Label Images</button>
+  <button class="tab" onclick="switchTab('inference')">Inference &mdash; Test Images</button>
+  <button class="tab" onclick="window.location.href='/train.html'">Train Model &mdash; Browser CNN</button>
+</div>
 
-  <div class="upload-area" id="upload-area">
-    <p>Click to upload a GST CAPTCHA image, or drag and drop</p>
-    <input type="file" id="file-input" accept="image/*">
-  </div>
+<!-- Training Panel -->
+<div id="panel-training" class="panel active">
+  <div class="card">
+    <div class="stats">
+      <span id="train-stats">Loading...</span>
+      <span id="train-progress">0%</span>
+    </div>
+    <div class="controls">
+      <div>
+        <button class="button danger" onclick="confirmReset('training')">Reset Labels</button>
+        <button class="button secondary" onclick="exportLabels('training')">Export labels.json</button>
+      </div>
+      <div class="upload-area" onclick="document.getElementById('train-upload').click()">
+        <p>Add more images</p>
+        <input type="file" id="train-upload" accept="image/*" multiple onchange="uploadImages('training', this.files)">
+      </div>
+    </div>
 
-  <img id="captcha-preview" class="captcha-preview" alt="CAPTCHA preview">
-
-  <button class="button primary" id="solve-btn" disabled>Solve CAPTCHA</button>
-
-  <div class="status" id="status"></div>
-
-  <div class="result" id="result" style="display: none;">
-    <h3>Solved CAPTCHA</h3>
-    <div class="result-value" id="result-text"></div>
-    <div class="confidence" id="result-confidence"></div>
-    <div class="digit-details" id="digit-details"></div>
-  </div>
-
-  <div class="instructions">
-    <p><strong>How it works:</strong> Upload a GST CAPTCHA image. The model removes the red skew line, segments individual digits, and classifies each one using your trained custom model.</p>
-    <p><strong>Model format:</strong> TensorFlow.js layers model (runs entirely in your browser &mdash; no server needed)</p>
-    <p><strong>To retrain:</strong> Label new CAPTCHAs in the labeling dashboard, run <code>npm run train</code>, then redeploy to GitHub Pages.</p>
+    <div class="grid" id="train-grid"></div>
+    <div class="status" id="train-status"></div>
   </div>
 </div>
 
-<script type="module">
-  import { loadModel, solveCaptcha } from './inference.js';
+<!-- Inference Panel -->
+<div id="panel-inference" class="panel">
+  <div class="card">
+    <div class="stats">
+      <span id="inf-stats">Loading...</span>
+      <span id="inf-progress">0%</span>
+    </div>
+    <div class="controls">
+      <div>
+        <button class="button danger" onclick="confirmReset('inference')">Reset Labels</button>
+        <button class="button secondary" onclick="exportLabels('inference')">Export inference-labels.json</button>
+      </div>
+      <div class="upload-area" onclick="document.getElementById('inf-upload').click()">
+        <p>Add more images</p>
+        <input type="file" id="inf-upload" accept="image/*" multiple onchange="uploadImages('inference', this.files)">
+      </div>
+    </div>
 
-  const modelStatus = document.getElementById('model-status');
-  const modelStatusText = document.getElementById('model-status-text');
-  const uploadArea = document.getElementById('upload-area');
-  const fileInput = document.getElementById('file-input');
-  const captchaPreview = document.getElementById('captcha-preview');
-  const solveBtn = document.getElementById('solve-btn');
-  const status = document.getElementById('status');
-  const result = document.getElementById('result');
-  const resultText = document.getElementById('result-text');
-  const resultConfidence = document.getElementById('result-confidence');
-  const digitDetails = document.getElementById('digit-details');
+    <div class="grid" id="inf-grid"></div>
+    <div class="status" id="inf-status"></div>
+  </div>
+</div>
 
-  let currentImage = null;
+<!-- Reset Confirmation Modal -->
+<div id="reset-modal" class="modal">
+  <div class="modal-content">
+    <h3>Confirm Reset</h3>
+    <p style="color: #64748b; margin-bottom: 1.5rem;">This will delete <strong><span id="reset-count">0</strong> labels</strong>. This cannot be undone.</p>
+    <div class="modal-inputs">
+      <input type="text" id="reset-confirm1" placeholder="Type RESET">
+      <input type="text" id="reset-confirm2" placeholder="Type DELETE_ALL">
+    </div>
+    <div class="modal-actions">
+      <button class="button secondary" onclick="closeResetModal()">Cancel</button>
+      <button class="button confirm" id="reset-confirm-btn" onclick="executeReset()" disabled>Delete All</button>
+    </div>
+  </div>
+</div>
 
-  // Load model
-  modelStatus.className = 'model-status loading';
-  modelStatusText.textContent = 'Loading model...';
+<!-- Triple Confirmation Modal (Reset All) -->
+<div id="reset-all-modal" class="modal">
+  <div class="modal-content">
+    <h3 style="color: #991b1b;">WIPE EVERYTHING</h3>
+    <p style="color: #64748b; margin-bottom: 1.5rem;">This will delete <strong>ALL training AND inference labels</strong>. This cannot be undone.</p>
+    <div class="modal-inputs">
+      <input type="text" id="resetall-confirm1" placeholder="Type WIPE">
+      <input type="text" id="resetall-confirm2" placeholder="Type EVERYTHING">
+      <input type="text" id="resetall-confirm3" placeholder="Type NOW">
+    </div>
+    <div class="modal-actions">
+      <button class="button secondary" onclick="closeResetAllModal()">Cancel</button>
+      <button class="button confirm" id="resetall-confirm-btn" onclick="executeResetAll()" disabled>WIPE EVERYTHING</button>
+    </div>
+  </div>
+</div>
 
-  loadModel().then(() => {
-    modelStatus.className = 'model-status ready';
-    modelStatusText.textContent = 'Model ready';
-    solveBtn.disabled = false;
-  }).catch(err => {
-    modelStatus.className = 'model-status error';
-    modelStatusText.textContent = 'Model not found - train first with npm run train';
-    console.error(err);
-  });
+<!-- Delete Confirmation Modal -->
+<div id="delete-modal" class="modal">
+  <div class="modal-content">
+    <h3>Delete Image?</h3>
+    <p style="color: #64748b; margin-bottom: 1.5rem;"><span id="delete-image-name"></span></p>
+    <div class="modal-inputs">
+      <input type="text" id="delete-confirm" placeholder="Type DELETE">
+    </div>
+    <div class="modal-actions">
+      <button class="button secondary" onclick="closeDeleteModal()">Cancel</button>
+      <button class="button confirm" id="delete-confirm-btn" onclick="executeDelete()" disabled>Delete</button>
+    </div>
+  </div>
+</div>
 
-  // File input
-  fileInput.addEventListener('change', (e) => {
-    if (e.target.files.length > 0) handleFile(e.target.files[0]);
-  });
+<!-- Large Image Preview -->
+<div id="large-preview" class="large-preview">
+  <div class="close" onclick="closeLargePreview()">&times;</div>
+  <img id="large-preview-img" src="" alt="CAPTCHA">
+</div>
 
-  // Drag and drop
-  uploadArea.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    uploadArea.classList.add('drag-over');
-  });
+<script>
+let currentPanel = 'training';
+let trainingImages = [];
+let inferenceImages = [];
+let trainingLabels = {};
+let inferenceLabels = {};
+let pendingDelete = { image: null, type: null };
 
-  uploadArea.addEventListener('dragleave', () => {
-    uploadArea.classList.remove('drag-over');
-  });
+async function init() {
+  await loadData('training');
+  await loadData('inference');
+  renderGrid('training');
+  renderGrid('inference');
+}
 
-  uploadArea.addEventListener('drop', (e) => {
-    e.preventDefault();
-    uploadArea.classList.remove('drag-over');
-    if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
-  });
+async function loadData(type) {
+  const [imgRes, lblRes] = await Promise.all([
+    fetch(`/api/${type}-images`),
+    fetch(`/api/${type === 'inference' ? 'inference-labels' : 'labels'}`)
+  ]);
+  const images = await imgRes.json();
+  const labels = await lblRes.json();
+  
+  if (type === 'training') {
+    trainingImages = images;
+    trainingLabels = labels;
+    updateStats('training');
+  } else {
+    inferenceImages = images;
+    inferenceLabels = labels;
+    updateStats('inference');
+  }
+}
 
-  uploadArea.addEventListener('click', () => fileInput.click());
+function updateStats(type) {
+  const images = type === 'training' ? trainingImages : inferenceImages;
+  const labels = type === 'training' ? trainingLabels : inferenceLabels;
+  const labeled = Object.keys(labels).length;
+  const pct = images.length > 0 ? Math.round((labeled / images.length) * 100) : 0;
+  
+  const statsEl = document.getElementById(`${type}-stats`);
+  const progressEl = document.getElementById(`${type}-progress`);
+  statsEl.textContent = `${labeled} / ${images.length} labeled`;
+  progressEl.textContent = `${pct}%`;
+}
 
-  function handleFile(file) {
-    if (!file.type.startsWith('image/')) {
-      showStatus('Please select an image file', 'err');
-      return;
+function switchTab(panel) {
+  currentPanel = panel;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  event.target.classList.add('active');
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(`panel-${panel}`).classList.add('active');
+}
+
+function renderGrid(type) {
+  const images = type === 'training' ? trainingImages : inferenceImages;
+  const labels = type === 'training' ? trainingLabels : inferenceLabels;
+  const grid = document.getElementById(`${type}-grid`);
+  
+  if (images.length === 0) {
+    grid.innerHTML = `
+      <div class="empty-state">
+        <p>No images found.</p>
+        <p>Upload CAPTCHA images using the "Add more images" button above.</p>
+      </div>
+    `;
+    return;
+  }
+
+  grid.innerHTML = images.map(img => {
+    const label = labels[img];
+    const isLabeled = !!label;
+    const badgeClass = isLabeled ? 'labeled' : 'unlabeled';
+    const badgeText = isLabeled ? label : 'unlabeled';
+    return `
+      <div class="grid-item ${badgeClass}" onclick="openLargePreview('/${type === 'training' ? 'training-images' : 'inference-images'}/${img}')">
+        <img src="/${type === 'training' ? 'training-images' : 'inference-images'}/${img}?t=${Date.now()}" alt="${img}" onclick="event.stopPropagation(); openLargePreview('/${type === 'training' ? 'training-images' : 'inference-images'}/${img}')">
+        <div class="name">${img}</div>
+        <div class="label-badge ${badgeClass}">${badgeText}</div>
+        <button class="delete-btn" title="Delete" onclick="event.stopPropagation(); confirmDelete('${img}', '${type}')">&#215;</button>
+        <input type="text" class="inline-edit" value="${label || ''}" placeholder="Enter CAPTCHA..." 
+               onchange="saveLabel('${type}', '${img}', this.value)"
+               onkeypress="if(event.key === 'Enter') saveLabel('${type}', '${img}', this.value)"
+               ${isLabeled ? '' : 'style="opacity:0.5"'}
+        />
+      </div>
+    `;
+  }).join('');
+}
+
+async function saveLabel(type, image, label) {
+  label = label.trim().toUpperCase();
+  if (!label) return;
+  
+  const labels = type === 'training' ? trainingLabels : inferenceLabels;
+  labels[image] = label;
+  
+  try {
+    const res = await fetch('/api/label', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image, label, type })
+    });
+    if (res.ok) {
+      if (type === 'training') trainingLabels = labels;
+      else inferenceLabels = labels;
+      updateStats(type);
+      renderGrid(type);
     }
+  } catch (e) {
+    console.error(e);
+  }
+}
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        currentImage = img;
-        captchaPreview.src = e.target.result;
-        captchaPreview.style.display = 'block';
-        captchaPreview.width = img.width;
-        captchaPreview.height = img.height;
-        solveBtn.disabled = false;
-        result.style.display = 'none';
-        showStatus('', 'ok');
-      };
-      img.src = e.target.result;
+async function confirmDelete(image, type) {
+  pendingDelete = { image, type };
+  document.getElementById('delete-image-name').textContent = image;
+  document.getElementById('delete-confirm').value = '';
+  document.getElementById('delete-confirm-btn').disabled = true;
+  document.getElementById('delete-modal').classList.add('active');
+  
+  const input = document.getElementById('delete-confirm');
+  input.oninput = () => {
+    document.getElementById('delete-confirm-btn').disabled = input.value !== 'DELETE';
+  };
+}
+
+function closeDeleteModal() {
+  document.getElementById('delete-modal').classList.remove('active');
+  pendingDelete = { image: null, type: null };
+}
+
+async function executeDelete() {
+  if (!pendingDelete.image) return;
+  try {
+    const res = await fetch('/api/image', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: pendingDelete.image, type: pendingDelete.type, confirm: true })
+    });
+    if (res.ok) {
+      closeDeleteModal();
+      await loadData(pendingDelete.type);
+      renderGrid(pendingDelete.type);
+      updateStats(pendingDelete.type);
+    }
+  } catch (e) {
+    console.error(e);
+  }
+  pendingDelete = { image: null, type: null };
+}
+
+function confirmReset(type) {
+  const labels = type === 'training' ? trainingLabels : inferenceLabels;
+  const count = Object.keys(labels).length;
+  document.getElementById('reset-count').textContent = count;
+  
+  if (type === 'training') {
+    document.getElementById('reset-confirm1').value = '';
+    document.getElementById('reset-confirm2').value = '';
+    document.getElementById('reset-confirm-btn').disabled = true;
+    document.getElementById('reset-modal').classList.add('active');
+    
+    const i1 = document.getElementById('reset-confirm1');
+    const i2 = document.getElementById('reset-confirm2');
+    const btn = document.getElementById('reset-confirm-btn');
+    
+    const check = () => {
+      btn.disabled = !(i1.value === 'RESET' && i2.value === 'DELETE_ALL');
     };
-    reader.readAsDataURL(file);
+    i1.oninput = check;
+    i2.oninput = check;
+  } else {
+    document.getElementById('resetall-confirm1').value = '';
+    document.getElementById('resetall-confirm2').value = '';
+    document.getElementById('resetall-confirm3').value = '';
+    document.getElementById('resetall-confirm-btn').disabled = true;
+    document.getElementById('reset-all-modal').classList.add('active');
+    
+    const c1 = document.getElementById('resetall-confirm1');
+    const c2 = document.getElementById('resetall-confirm2');
+    const c3 = document.getElementById('resetall-confirm3');
+    const btn = document.getElementById('resetall-confirm-btn');
+    
+    const checkAll = () => {
+      btn.disabled = !(c1.value === 'WIPE' && c2.value === 'EVERYTHING' && c3.value === 'NOW');
+    };
+    c1.oninput = checkAll;
+    c2.oninput = checkAll;
+    c3.oninput = checkAll;
   }
+}
 
-  solveBtn.addEventListener('click', async () => {
-    if (!currentImage) return;
+function closeResetModal() {
+  document.getElementById('reset-modal').classList.remove('active');
+}
 
-    solveBtn.disabled = true;
-    solveBtn.textContent = 'Solving...';
-    result.style.display = 'none';
+function closeResetAllModal() {
+  document.getElementById('reset-all-modal').classList.remove('active');
+}
 
-    try {
-      const solution = await solveCaptcha(currentImage);
-      resultText.textContent = solution.text;
-      resultConfidence.textContent = `Confidence: ${(solution.confidence * 100).toFixed(1)}%`;
-
-      digitDetails.innerHTML = solution.digits.map(d =>
-        `<span class="digit-badge">${d.digit} (${(d.confidence * 100).toFixed(0)}%)</span>`
-      ).join('');
-
-      result.style.display = 'block';
-      showStatus(`Solved: ${solution.text}`, 'ok');
-    } catch (err) {
-      showStatus(`Error: ${err.message}`, 'err');
-      console.error(err);
-    } finally {
-      solveBtn.disabled = false;
-      solveBtn.textContent = 'Solve CAPTCHA';
+async function executeReset() {
+  const c1 = document.getElementById('reset-confirm1').value;
+  const c2 = document.getElementById('reset-confirm2').value;
+  if (c1 !== 'RESET' || c2 !== 'DELETE_ALL') return;
+  
+  try {
+    const res = await fetch('/api/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'training', confirm1: c1, confirm2: c2 })
+    });
+    if (res.ok) {
+      closeResetModal();
+      trainingLabels = {};
+      updateStats('training');
+      renderGrid('training');
     }
-  });
-
-  function showStatus(msg, type) {
-    status.textContent = msg;
-    status.className = `status ${type}`;
-    status.style.display = msg ? 'block' : 'none';
+  } catch (e) {
+    console.error(e);
   }
+}
+
+async function executeResetAll() {
+  const c1 = document.getElementById('resetall-confirm1').value;
+  const c2 = document.getElementById('resetall-confirm2').value;
+  const c3 = document.getElementById('resetall-confirm3').value;
+  if (c1 !== 'WIPE' || c2 !== 'EVERYTHING' || c3 !== 'NOW') return;
+  
+  try {
+    const res = await fetch('/api/reset-all', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm1: c1, confirm2: c2, confirm3: c3 })
+    });
+    if (res.ok) {
+      closeResetAllModal();
+      trainingLabels = {};
+      inferenceLabels = {};
+      updateStats('training');
+      updateStats('inference');
+      renderGrid('training');
+      renderGrid('inference');
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function exportLabels(type) {
+  const res = await fetch(`/api/export/${type}`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = type === 'inference' ? 'inference-labels.json' : 'labels.json';
+  a.click();
+}
+
+async function uploadImages(type, files) {
+  if (!files || files.length === 0) return;
+  const formData = new FormData();
+  for (const file of files) {
+    formData.append('images', file);
+  }
+  formData.append('type', type);
+  
+  try {
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      body: formData
+    });
+    if (res.ok) {
+      await loadData(type);
+      renderGrid(type);
+      updateStats(type);
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function openLargePreview(src) {
+  document.getElementById('large-preview-img').src = src;
+  document.getElementById('large-preview').classList.add('active');
+}
+
+function closeLargePreview() {
+  document.getElementById('large-preview').classList.remove('active');
+}
+
+// Close modals on outside click
+document.getElementById('reset-modal').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('reset-modal')) closeResetModal();
+});
+document.getElementById('reset-all-modal').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('reset-all-modal')) closeResetAllModal();
+});
+document.getElementById('delete-modal').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('delete-modal')) closeDeleteModal();
+});
+document.getElementById('large-preview').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('large-preview')) closeLargePreview();
+});
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeResetModal();
+    closeResetAllModal();
+    closeDeleteModal();
+    closeLargePreview();
+  }
+});
+
+init();
 </script>
 </body>
 </html>
