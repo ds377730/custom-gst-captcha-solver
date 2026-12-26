@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "builds": [
+    { "src": "public/**", "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "/model/(.*)", "headers": { "cache-control": "public, max-age=31536000, immutable" }, "dest": "/public/model/$1" },
+    { "src": "/inference.js", "headers": { "cache-control": "public, max-age=31536000, immutable" }, "dest": "/public/inference.js" },
+    { "src": "/(.*)", "dest": "/public/index.html" }
+  ]
+}
