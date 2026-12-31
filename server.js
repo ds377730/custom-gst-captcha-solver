@@ -13,6 +13,15 @@ const LABELS_FILE = path.join(BASE_DIR, 'labels.json');
 const INFERENCE_LABELS_FILE = path.join(BASE_DIR, 'inference-labels.json');
 
 app.use(express.json());
+
+// No-cache so browsers always fetch the latest HTML/JS (no stale cache)
+app.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+
 app.use(express.static(path.join(BASE_DIR, 'public')));
 app.use('/training-images', express.static(TRAINING_DIR));
 app.use('/inference-images', express.static(INFERENCE_DIR));

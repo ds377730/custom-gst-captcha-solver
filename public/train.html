@@ -410,16 +410,20 @@ async function trainModel() {
   downloadSection.style.display = 'none';
 
   // Build tensors
-  const xs = tf.stack(digitSamples.map(d => canvasToTensor(d.canvas).squeeze()));
+  const xs = tf.stack(digitSamples.map(d => canvasToTensor(d.canvas).squeeze())).reshape([-1, 28, 28, 1]);
   const ys = tf.oneHot(tf.tensor1d(digitSamples.map(d => d.label), 'int32'), 10);
 
   // Shuffle and split 80/20
   const numSamples = xs.shape[0];
-  const indices = tf.util.shuffle(tf.range(numSamples));
+  const indices = Array.from({ length: numSamples }, (_, i) => i);
+  // Fisher-Yates shuffle
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
   const trainSize = Math.floor(numSamples * 0.8);
-
-  const trainIndices = indices.slice([0], [trainSize]);
-  const valIndices = indices.slice([trainSize], [numSamples - trainSize]);
+  const trainIndices = tf.tensor1d(indices.slice(0, trainSize), 'int32');
+  const valIndices = tf.tensor1d(indices.slice(trainSize), 'int32');
 
   const trainX = tf.gather(xs, trainIndices);
   const trainY = tf.gather(ys, trainIndices);
@@ -452,7 +456,7 @@ async function trainModel() {
         xs.dispose(); ys.dispose();
         trainX.dispose(); trainY.dispose();
         valX.dispose(); valY.dispose();
-        trainIndices.dispose(); valIndices.dispose(); indices.dispose();
+        trainIndices.dispose(); valIndices.dispose();
       }
     }
   });

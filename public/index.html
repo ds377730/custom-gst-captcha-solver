@@ -3,497 +3,717 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GST CAPTCHA Labeling Dashboard</title>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>GST CAPTCHA Labeling — Train Your OCR</title>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 1400px; margin: 0 auto; padding: 2rem; background: #f8fafc; color: #1e293b; }
-  header { text-align: center; margin-bottom: 2rem; }
-  h1 { font-size: 1.75rem; margin-bottom: 0.5rem; color: #0f172a; }
-  .subtitle { color: #64748b; font-size: 0.95rem; }
-  .tabs { display: flex; gap: 0.5rem; justify-content: center; margin-bottom: 2rem; border-bottom: 2px solid #e2e8f0; }
-  .tab { padding: 0.75rem 1.5rem; background: transparent; border: none; border-bottom: 3px solid transparent; cursor: pointer; font-size: 0.95rem; color: #64748b; transition: all 0.2s; }
-  .tab:hover { color: #0ea5e9; }
-  .tab.active { color: #0ea5e9; border-bottom-color: #0ea5e9; font-weight: 600; }
-  .panel { display: none; }
-  .panel.active { display: block; }
-  .card { background: white; border-radius: 12px; padding: 1.5rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin-bottom: 1.5rem; }
-  .stats { display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: #64748b; }
-  .controls { display: flex; gap: 0.75rem; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; }
-  button { padding: 0.625rem 1.25rem; font-size: 0.9rem; border-radius: 8px; border: none; cursor: pointer; font-weight: 500; transition: all 0.2s; }
-  button.primary { background: #0ea5e9; color: white; }
-  button.primary:hover { background: #0284c7; }
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #0ea5e9;
+    --primary-hover: #0284c7;
+    --success: #10b981;
+    --success-bg: #dcfce7;
+    --warn: #f59e0b;
+    --warn-bg: #fef3c7;
+    --danger: #dc2626;
+    --danger-bg: #fee2e2;
+  }
+  body { font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 1000px; margin: 0 auto; padding: 2rem; background: var(--bg); color: var(--text); line-height: 1.5; }
+  header { text-align: center; margin-bottom: 2.5rem; }
+  h1 { font-size: 1.75rem; margin-bottom: 0.5rem; color: var(--text); }
+  .subtitle { color: var(--muted); font-size: 0.95rem; }
+
+  /* Stats */
+  .stats { display: flex; gap: 1rem; justify-content: center; margin-bottom: 2rem; flex-wrap: wrap; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem 1.5rem; min-width: 150px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+  .stat .label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.25rem; display: block; }
+  .stat .value { font-size: 1.5rem; font-weight: 700; color: var(--text); }
+  .stat .value.ok { color: var(--success); }
+  .stat .value.warn { color: var(--warn); }
+
+  /* Welcome screen */
+  .welcome { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 3rem 2rem; max-width: 600px; margin: 0 auto 2rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); text-align: center; }
+  .welcome h2 { margin-bottom: 1rem; font-size: 1.25rem; }
+  .welcome p { color: var(--muted); margin-bottom: 2rem; font-size: 0.95rem; }
+  .cta-group { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
+  .cta-group .hint { font-size: 0.85rem; color: var(--muted); margin-top: 1rem; }
+
+  /* Labeling screen */
+  .labeling { display: none; } /* hidden until started */
+  .labeling.active { display: block; }
+  .top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
+  .progress-text { font-size: 0.9rem; color: var(--muted); font-weight: 500; }
+  .progress-bar-wrap { width: 100%; height: 10px; background: #e2e8f0; border-radius: 5px; overflow: hidden; margin-top: 0.5rem; }
+  .progress-fill { height: 100%; background: var(--success); width: 0%; transition: width 0.3s ease; }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 2rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+  .image-container { text-align: center; margin-bottom: 2rem; min-height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #fff; border: 2px solid #cbd5e1; border-radius: 8px; padding: 1rem; }
+  .captcha-img { max-width: 260px; max-height: 120px; width: auto; height: auto; background: #fff; border: 3px solid #94a3b8; border-radius: 8px; padding: 0.75rem; box-shadow: 0 2px 8px rgba(0,0,0,0.1); image-rendering: auto; }
+  .filename { font-size: 0.75rem; color: var(--muted); font-family: monospace; margin-top: 0.5rem; word-break: break-all; }
+
+  .input-group { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.5rem; }
+  label { font-size: 0.9rem; font-weight: 600; color: var(--text); }
+  input[type="text"] { padding: 0.875rem; font-size: 1.25rem; font-family: 'Courier New', monospace; border: 2px solid var(--border); border-radius: 10px; text-transform: uppercase; text-align: center; letter-spacing: 0.1em; background: #f8fafc; }
+  input[type="text"]:focus { outline: none; border-color: var(--primary); background: #fff; }
+  .char-hint { font-size: 0.75rem; color: var(--muted); margin-top: 0.25rem; }
+
+  .nav { display: flex; gap: 0.75rem; justify-content: center; margin-bottom: 1rem; flex-wrap: wrap; }
+  button { padding: 0.75rem 1.5rem; font-size: 0.95rem; border-radius: 10px; border: none; cursor: pointer; font-weight: 600; transition: all 0.15s; font-family: inherit; }
+  button.primary { background: var(--primary); color: #fff; }
+  button.primary:hover { background: var(--primary-hover); }
   button.primary:disabled { background: #94a3b8; cursor: not-allowed; }
-  button.secondary { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+  button.secondary { background: #f1f5f9; color: var(--text); border: 1px solid var(--border); }
   button.secondary:hover { background: #e2e8f0; }
-  button.danger { background: #fecaca; color: #991b1b; border: 1px solid #fca5a5; }
-  button.danger:hover { background: #fca5a5; }
-  button.danger:disabled { background: #f1f5f9; color: #cbd5e1; cursor: not-allowed; }
-  button.confirm { background: #dc2626; color: white; border: 2px solid #991b1b; }
-  button.confirm:hover { background: #991b1b; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 1rem; }
-  .grid-item { background: white; border: 2px solid #e2e8f0; border-radius: 10px; padding: 1rem; text-align: center; transition: all 0.2s; position: relative; }
-  .grid-item:hover { border-color: #0ea5e9; transform: translateY(-2px); box-shadow: 0 4px 12px rgba(14, 165, 233, 0.15); }
-  .grid-item.labeled { border-color: #22c55e; }
-  .grid-item.unlabeled { border-color: #f59e0b; }
-  .grid-item img { max-width: 140px; max-height: 60px; border-radius: 6px; background: white; margin-bottom: 0.75rem; cursor: pointer; }
-  .grid-item .name { font-family: monospace; font-size: 0.7rem; color: #94a3b8; margin-bottom: 0.5rem; word-break: break-all; height: 2.5rem; overflow: hidden; }
-  .grid-item .label-badge { font-family: 'Courier New', monospace; font-weight: 700; padding: 0.375rem 0.75rem; border-radius: 6px; font-size: 0.9rem; }
-  .grid-item .label-badge.labeled { background: #dcfce7; color: #166534; }
-  .grid-item .label-badge.unlabeled { background: #fef3c7; color: #92400e; }
-  .grid-item .delete-btn { position: absolute; top: 0.5rem; right: 0.5rem; background: #fee2e2; color: #991b1b; border: none; border-radius: 4px; padding: 0.25rem; cursor: pointer; font-size: 0.75rem; opacity: 0; transition: opacity 0.2s; }
-  .grid-item:hover .delete-btn { opacity: 1; }
-  .delete-btn:hover { background: #fca5a5; }
-  .upload-area { border: 2px dashed #cbd5e1; border-radius: 10px; padding: 2rem; text-align: center; margin-bottom: 1rem; cursor: pointer; transition: border-color 0.2s; }
-  .upload-area:hover { border-color: #0ea5e9; }
-  .upload-area.drag-over { border-color: #0ea5e9; background: #f0f9ff; }
-  input[type="file"] { display: none; }
-  .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; }
+  button.danger { background: var(--danger); color: #fff; }
+  button.danger:hover { background: #b91c1c; }
+  button.success { background: var(--success); color: #fff; }
+  button.success:hover { background: #047857; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .keyboard { font-size: 0.8rem; color: var(--muted); margin-top: 1rem; text-align: center; }
+  .key { display: inline-block; background: #e2e8f0; padding: 0.15rem 0.4rem; border-radius: 4px; font-family: monospace; margin: 0 0.1rem; border: 1px solid var(--border); }
+
+  /* Prediction panel (inference mode) */
+  .prediction-panel { background: #f8fafc; border: 2px solid var(--border); border-radius: 10px; padding: 1rem 1.5rem; margin-bottom: 1.5rem; display: inline-block; }
+  .prediction-panel h4 { margin: 0 0 0.75rem; font-size: 0.9rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .pred-text { font-size: 1.75rem; font-weight: 700; font-family: 'Courier New', monospace; letter-spacing: 0.1em; color: var(--primary); }
+  .pred-conf { font-size: 0.9rem; color: var(--muted); margin-top: 0.25rem; }
+  .pred-digit { display: inline-block; padding: 0.25rem 0.5rem; margin: 0.1rem; border-radius: 6px; font-size: 0.85rem; font-weight: 600; font-family: monospace; }
+  .pred-digit.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+  .pred-digit.err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  .pred-digit.unknown { background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; }
+
+  .win-loss-stats { display: flex; gap: 1rem; justify-content: center; margin: 1rem 0; flex-wrap: wrap; }
+  .wl-stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0.875rem 1.25rem; text-align: center; min-width: 100px; }
+  .wl-stat .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 0.25rem; }
+  .wl-stat .value { font-size: 1.5rem; font-weight: 700; }
+
+  .status { padding: 0.875rem; border-radius: 8px; font-size: 0.9rem; margin-top: 1rem; border: 1px solid; display: none; }
+  .status.ok { background: var(--success-bg); color: #166534; border-color: #86efac; display: block; }
+  .status.err { background: var(--danger-bg); color: #991b1b; border-color: #fca5a5; display: block; }
+
+  /* Debug / trace banner (visible, not console) */
+  #trace-banner { margin-bottom: 1rem; font-size: 0.8rem; font-family: monospace; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem; max-height: 120px; overflow-y: auto; color: var(--muted); display: none; }
+  #trace-banner.visible { display: block; }
+  .trace-line { margin: 0.25rem 0; border-bottom: 1px solid #f1f5f9; padding-bottom: 0.25rem; }
+  .trace-line:last-child { border-bottom: none; }
+
+  /* Modal */
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
   .modal.active { display: flex; }
-  .modal-content { background: white; border-radius: 12px; padding: 2rem; max-width: 400px; width: 90%; max-height: 90vh; overflow-y: auto; }
-  .modal h3 { margin-bottom: 1rem; color: #0f172a; }
+  .modal-content { background: var(--card); border-radius: 12px; padding: 2rem; max-width: 420px; width: 90%; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.15); }
+  .modal h3 { margin-bottom: 0.75rem; font-size: 1.25rem; }
+  .modal p { color: var(--muted); margin-bottom: 1.5rem; font-size: 0.95rem; }
   .modal-inputs { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.5rem; }
-  .modal-inputs input { padding: 0.75rem; font-size: 1rem; border: 2px solid #cbd5e1; border-radius: 8px; text-transform: uppercase; letter-spacing: 0.05em; font-family: monospace; text-align: center; }
-  .modal-inputs input:focus { outline: none; border-color: #0ea5e9; }
+  .modal-inputs input { padding: 0.75rem; font-size: 1rem; border: 2px solid var(--border); border-radius: 8px; text-transform: uppercase; letter-spacing: 0.05em; font-family: monospace; text-align: center; }
+  .modal-inputs input:focus { outline: none; border-color: var(--primary); }
   .modal-actions { display: flex; gap: 0.75rem; justify-content: flex-end; }
-  .status { padding: 0.875rem; border-radius: 8px; font-size: 0.9rem; margin-top: 1rem; display: none; }
-  .status.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; display: block; }
-  .status.err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; display: block; }
-  .large-preview { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.9); z-index: 2000; display: none; align-items: center; justify-content: center; cursor: zoom-out; }
-  .large-preview.active { display: flex; }
-  .large-preview img { max-width: 90vw; max-height: 80vh; border: 4px solid white; border-radius: 8px; }
-  .large-preview .close { position: absolute; top: 1rem; right: 1rem; color: white; font-size: 1.5rem; font-weight: bold; cursor: pointer; background: rgba(0,0,0,0.5); border-radius: 50%; padding: 0.5rem; }
-  .empty-state { text-align: center; padding: 3rem; color: #94a3b8; }
-  .empty-state p { margin-bottom: 1rem; }
+
+  .hidden { display: none !important; }
+
+  @media (max-width: 640px) {
+    body { padding: 1rem; }
+    .cta-group { flex-direction: column; align-items: stretch; }
+    .captcha-img { max-width: 200px; }
+  }
 </style>
 </head>
 <body>
+
+<!-- Trace banner (visible debugging) -->
+<div id="trace-banner"><div id="trace-content"></div></div>
+
 <header>
-  <h1>GST CAPTCHA Labeling Dashboard</h1>
-  <div class="subtitle">Label CAPTCHA images for custom OCR training &mdash; all numeric, centered, red skew line</div>
+  <h1>GST CAPTCHA Labeling</h1>
+  <div class="subtitle">Label digits for custom OCR training &mdash; all numeric, centered, red skew line</div>
 </header>
 
-<div class="tabs">
-  <button class="tab active" onclick="switchTab('training')">Training &mdash; Label Images</button>
-  <button class="tab" onclick="switchTab('inference')">Inference &mdash; Test Images</button>
-  <button class="tab" onclick="window.location.href='/train.html'">Train Model &mdash; Browser CNN</button>
+<!-- Stats -->
+<div class="stats">
+  <div class="stat">
+    <span class="label">Training images</span>
+    <span class="value" id="stat-total">0</span>
+  </div>
+  <div class="stat">
+    <span class="label">Labeled</span>
+    <span class="value warn" id="stat-labeled">0</span>
+  </div>
+  <div class="stat">
+    <span class="label">Remaining</span>
+    <span class="value" id="stat-remaining">0</span>
+  </div>
+  <div class="stat">
+    <span class="label">Progress</span>
+    <span class="value" id="stat-pct">0%</span>
+  </div>
+  <div class="stat" id="stat-win" style="display:none;">
+    <span class="label">Model correct</span>
+    <span class="value ok" id="stat-win-val">0</span>
+  </div>
+  <div class="stat" id="stat-loss" style="display:none;">
+    <span class="label">Model wrong</span>
+    <span class="value err" id="stat-loss-val">0</span>
+  </div>
+  <div class="stat" id="stat-acc" style="display:none;">
+    <span class="label">Accuracy</span>
+    <span class="value" id="stat-acc-val">0%</span>
+  </div>
 </div>
 
-<!-- Training Panel -->
-<div id="panel-training" class="panel active">
+<!-- Win/loss detail panel (inference mode) -->
+<div id="wl-stats" class="win-loss-stats hidden">
+  <div class="wl-stat">
+    <span class="label">Total reviewed</span>
+    <span class="value" id="wl-total">0</span>
+  </div>
+  <div class="wl-stat">
+    <span class="label">Correct</span>
+    <span class="value ok" id="wl-correct">0</span>
+  </div>
+  <div class="wl-stat">
+    <span class="label">Wrong</span>
+    <span class="value err" id="wl-wrong">0</span>
+  </div>
+  <div class="wl-stat">
+    <span class="label">Accuracy</span>
+    <span class="value" id="wl-acc">0%</span>
+  </div>
+</div>
+
+<!-- Welcome / Not started -->
+<div id="welcome-screen" class="welcome">
+  <h2>Ready to label?</h2>
+  <p>You have <strong id="welcome-count">0</strong> unlabeled CAPTCHA images waiting.</p>
+  <div class="cta-group">
+    <button class="button primary success" id="btn-start-training">Start Labeling Training</button>
+    <button class="button secondary" id="btn-review-inference">Review Inference Images</button>
+  </div>
+  <div class="cta-group">
+    <button class="button secondary" id="btn-export">Export labels.json</button>
+    <a href="/train.html" class="button secondary">Train Model &rarr;</a>
+  </div>
+  <div class="hint">Shortcuts: <span class="key">Enter</span> save &amp; next &bull; <span class="key">ArrowRight</span> next &bull; <span class="key">ArrowLeft</span> prev &bull; <span class="key">s</span> skip &bull; <span class="key">Esc</span> exit</div>
+</div>
+
+<!-- Labeling screen -->
+<div id="labeling-screen" class="labeling">
+  <div class="top-bar">
+    <div class="progress-text" id="progress-text">Image 1 of 0</div>
+    <div class="progress-text" id="mode-text">Training</div>
+  </div>
+  <div class="progress-bar-wrap">
+    <div id="progress-fill" class="progress-fill"></div>
+  </div>
+
+  <!-- Model prediction panel (shown only in inference mode) -->
+  <div id="prediction-panel" class="prediction-panel hidden">
+    <h4>Model prediction</h4>
+    <div class="pred-text" id="pred-text">-----</div>
+    <div class="pred-conf" id="pred-conf">Confidence: --%</div>
+    <div id="pred-digits"></div>
+  </div>
+
   <div class="card">
-    <div class="stats">
-      <span id="train-stats">Loading...</span>
-      <span id="train-progress">0%</span>
-    </div>
-    <div class="controls">
-      <div>
-        <button class="button danger" onclick="confirmReset('training')">Reset Labels</button>
-        <button class="button secondary" onclick="exportLabels('training')">Export labels.json</button>
-      </div>
-      <div class="upload-area" onclick="document.getElementById('train-upload').click()">
-        <p>Add more images</p>
-        <input type="file" id="train-upload" accept="image/*" multiple onchange="uploadImages('training', this.files)">
-      </div>
+    <div class="image-container">
+      <img id="captcha-img" class="captcha-img" src="" alt="CAPTCHA" onload="trace('IMAGE LOADED: ' + this.src + ' size=' + this.naturalWidth + 'x' + this.naturalHeight);" onerror="this.style.border='3px solid red'; trace('IMAGE LOAD ERROR for ' + this.src);" style="border:3px solid #94a3b8;">
+      <div class="filename" id="captcha-filename"></div>
+      <div id="current-label-badge" style="margin-top:0.75rem; font-size:0.85rem; font-weight:600; color:var(--muted);"></div>
     </div>
 
-    <div class="grid" id="train-grid"></div>
-    <div class="status" id="train-status"></div>
+    <div class="input-group">
+      <label for="captcha-input">Enter CAPTCHA digits</label>
+      <input type="text" id="captcha-input" maxlength="20" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. 7391">
+      <div class="char-hint">Type the digits you see, then press <span class="key">Enter</span></div>
+    </div>
+
+    <div class="nav">
+      <button class="button secondary" id="btn-prev">&larr; Prev</button>
+      <button class="button primary" id="btn-next">Save &amp; Next &rarr;</button>
+      <button class="button secondary" id="btn-skip">Skip (s)</button>
+    </div>
+
+    <div class="keyboard">
+      <span class="key">Enter</span> Save &amp; next &bull;
+      <span class="key">ArrowLeft</span> Prev &bull;
+      <span class="key">ArrowRight</span> Next &bull;
+      <span class="key">s</span> Skip &bull;
+      <span class="key">Esc</span> Exit labeling
+    </div>
+
+    <div id="status" class="status"></div>
   </div>
-</div>
 
-<!-- Inference Panel -->
-<div id="panel-inference" class="panel">
-  <div class="card">
-    <div class="stats">
-      <span id="inf-stats">Loading...</span>
-      <span id="inf-progress">0%</span>
-    </div>
-    <div class="controls">
-      <div>
-        <button class="button danger" onclick="confirmReset('inference')">Reset Labels</button>
-        <button class="button secondary" onclick="exportLabels('inference')">Export inference-labels.json</button>
-      </div>
-      <div class="upload-area" onclick="document.getElementById('inf-upload').click()">
-        <p>Add more images</p>
-        <input type="file" id="inf-upload" accept="image/*" multiple onchange="uploadImages('inference', this.files)">
-      </div>
-    </div>
-
-    <div class="grid" id="inf-grid"></div>
-    <div class="status" id="inf-status"></div>
+  <div style="margin-top:1.5rem; text-align:center;">
+    <button class="button danger" id="btn-exit">Exit Labeling</button>
+    <button class="button secondary" id="btn-export-live">Export labels.json</button>
   </div>
-</div>
-
-<!-- Reset Confirmation Modal -->
-<div id="reset-modal" class="modal">
-  <div class="modal-content">
-    <h3>Confirm Reset</h3>
-    <p style="color: #64748b; margin-bottom: 1.5rem;">This will delete <strong><span id="reset-count">0</strong> labels</strong>. This cannot be undone.</p>
-    <div class="modal-inputs">
-      <input type="text" id="reset-confirm1" placeholder="Type RESET">
-      <input type="text" id="reset-confirm2" placeholder="Type DELETE_ALL">
-    </div>
-    <div class="modal-actions">
-      <button class="button secondary" onclick="closeResetModal()">Cancel</button>
-      <button class="button confirm" id="reset-confirm-btn" onclick="executeReset()" disabled>Delete All</button>
-    </div>
-  </div>
-</div>
-
-<!-- Triple Confirmation Modal (Reset All) -->
-<div id="reset-all-modal" class="modal">
-  <div class="modal-content">
-    <h3 style="color: #991b1b;">WIPE EVERYTHING</h3>
-    <p style="color: #64748b; margin-bottom: 1.5rem;">This will delete <strong>ALL training AND inference labels</strong>. This cannot be undone.</p>
-    <div class="modal-inputs">
-      <input type="text" id="resetall-confirm1" placeholder="Type WIPE">
-      <input type="text" id="resetall-confirm2" placeholder="Type EVERYTHING">
-      <input type="text" id="resetall-confirm3" placeholder="Type NOW">
-    </div>
-    <div class="modal-actions">
-      <button class="button secondary" onclick="closeResetAllModal()">Cancel</button>
-      <button class="button confirm" id="resetall-confirm-btn" onclick="executeResetAll()" disabled>WIPE EVERYTHING</button>
-    </div>
-  </div>
-</div>
-
-<!-- Delete Confirmation Modal -->
-<div id="delete-modal" class="modal">
-  <div class="modal-content">
-    <h3>Delete Image?</h3>
-    <p style="color: #64748b; margin-bottom: 1.5rem;"><span id="delete-image-name"></span></p>
-    <div class="modal-inputs">
-      <input type="text" id="delete-confirm" placeholder="Type DELETE">
-    </div>
-    <div class="modal-actions">
-      <button class="button secondary" onclick="closeDeleteModal()">Cancel</button>
-      <button class="button confirm" id="delete-confirm-btn" onclick="executeDelete()" disabled>Delete</button>
-    </div>
-  </div>
-</div>
-
-<!-- Large Image Preview -->
-<div id="large-preview" class="large-preview">
-  <div class="close" onclick="closeLargePreview()">&times;</div>
-  <img id="large-preview-img" src="" alt="CAPTCHA">
 </div>
 
 <script>
-let currentPanel = 'training';
-let trainingImages = [];
-let inferenceImages = [];
-let trainingLabels = {};
-let inferenceLabels = {};
-let pendingDelete = { image: null, type: null };
-
-async function init() {
-  await loadData('training');
-  await loadData('inference');
-  renderGrid('training');
-  renderGrid('inference');
+// ============ Trace (visible on page) ============
+function trace(msg) {
+  const content = document.getElementById('trace-content');
+  const banner = document.getElementById('trace-banner');
+  if (!content) return;
+  const line = document.createElement('div');
+  line.className = 'trace-line';
+  line.textContent = new Date().toLocaleTimeString() + ' ' + msg;
+  content.appendChild(line);
+  banner.classList.add('visible');
+  banner.scrollTop = banner.scrollHeight;
+  console.log('[TRACE]', msg);
 }
 
-async function loadData(type) {
-  const [imgRes, lblRes] = await Promise.all([
-    fetch(`/api/${type}-images`),
-    fetch(`/api/${type === 'inference' ? 'inference-labels' : 'labels'}`)
-  ]);
-  const images = await imgRes.json();
-  const labels = await lblRes.json();
-  
-  if (type === 'training') {
-    trainingImages = images;
-    trainingLabels = labels;
-    updateStats('training');
-  } else {
-    inferenceImages = images;
-    inferenceLabels = labels;
-    updateStats('inference');
+// ============ Safe DOM ============
+function $el(id) {
+  const el = document.getElementById(id);
+  if (!el) {
+    trace('MISSING DOM: #' + id);
+    return {
+      textContent: '', value: '', classList: { add(){}, remove(){}, toggle(){}, contains(){return false} },
+      disabled: false, style: {}, addEventListener(){}, innerHTML: '', src: '', checked: false,
+      options: [], selectedIndex: 0, onclick: null
+    };
+  }
+  return el;
+}
+
+// ============ State ============
+let state = {
+  mode: 'training',
+  images: [],
+  labels: {},
+  currentIndex: 0,
+  started: false,
+  model: null,
+  modelLoaded: false,
+  predictions: {},     // filename -> { text, confidence, digits[] }
+  winLoss: { correct: 0, wrong: 0, total: 0 }
+};
+
+trace('Script loaded, state initialized');
+
+// ============ API ============
+async function apiGet(url) {
+  trace('GET ' + url);
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+async function apiPost(url, body) {
+  trace('POST ' + url + ' ' + JSON.stringify(body));
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+// ============ Model loading & prediction ============
+async function loadModelJS() {
+  if (state.modelLoaded && state.model) return state.model;
+  try {
+    trace('Loading inference.js...');
+    // Load inference.js which exposes window.GSTCaptchaSolver
+    const script = document.createElement('script');
+    script.src = '/inference.js';
+    document.head.appendChild(script);
+    await new Promise((resolve, reject) => {
+      script.onload = resolve;
+      script.onerror = reject;
+    });
+    const solver = window.GSTCaptchaSolver;
+    if (!solver) throw new Error('GSTCaptchaSolver not found');
+
+    trace('Loading TF.js model from /model/model.json...');
+    const model = await solver.loadModel();
+    state.model = solver;
+    state.modelLoaded = true;
+    trace('Model loaded successfully');
+    return state.model;
+  } catch (e) {
+    trace('Model load error: ' + e.message);
+    state.modelLoaded = false;
+    return null;
   }
 }
 
-function updateStats(type) {
-  const images = type === 'training' ? trainingImages : inferenceImages;
-  const labels = type === 'training' ? trainingLabels : inferenceLabels;
-  const labeled = Object.keys(labels).length;
-  const pct = images.length > 0 ? Math.round((labeled / images.length) * 100) : 0;
-  
-  const statsEl = document.getElementById(`${type}-stats`);
-  const progressEl = document.getElementById(`${type}-progress`);
-  statsEl.textContent = `${labeled} / ${images.length} labeled`;
-  progressEl.textContent = `${pct}%`;
+async function predictCurrentImage() {
+  if (state.mode !== 'inference') return null;
+  const imgName = state.images[state.currentIndex];
+  if (state.predictions[imgName]) return state.predictions[imgName];
+
+  const model = await loadModelJS();
+  trace('predictCurrentImage(' + imgName + '): model=' + (!!model) + ' modelLoaded=' + state.modelLoaded);
+  if (!model) return null;
+
+  try {
+    const imgEl = $el('captcha-img');
+    trace('predictCurrentImage(' + imgName + '): calling solveCaptcha, img.src=' + imgEl.src + ' naturalWidth=' + imgEl.naturalWidth + ' naturalHeight=' + imgEl.naturalHeight);
+    const result = await model.solveCaptcha(imgEl);
+    trace('predictCurrentImage(' + imgName + '): solveCaptcha result=' + (result ? result.text : 'null'));
+    state.predictions[imgName] = result;
+    trace('Prediction for ' + imgName + ': ' + result.text + ' (conf: ' + Math.round(result.confidence * 100) + '%)');
+    return result;
+  } catch (e) {
+    trace('Prediction error for ' + imgName + ': ' + e.message);
+    trace('Prediction error stack: ' + (e.stack ? e.stack.substring(0, 200) : 'no stack'));
+    return null;
+  }
 }
 
-function switchTab(panel) {
-  currentPanel = panel;
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  event.target.classList.add('active');
-  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-  document.getElementById(`panel-${panel}`).classList.add('active');
-}
+function renderPrediction() {
+  const panel = $el('prediction-panel');
+  const predText = $el('pred-text');
+  const predConf = $el('pred-conf');
+  const predDigits = $el('pred-digits');
 
-function renderGrid(type) {
-  const images = type === 'training' ? trainingImages : inferenceImages;
-  const labels = type === 'training' ? trainingLabels : inferenceLabels;
-  const grid = document.getElementById(`${type}-grid`);
-  
-  if (images.length === 0) {
-    grid.innerHTML = `
-      <div class="empty-state">
-        <p>No images found.</p>
-        <p>Upload CAPTCHA images using the "Add more images" button above.</p>
-      </div>
-    `;
+  if (state.mode !== 'inference') {
+    panel.classList.add('hidden');
     return;
   }
 
-  grid.innerHTML = images.map(img => {
-    const label = labels[img];
-    const isLabeled = !!label;
-    const badgeClass = isLabeled ? 'labeled' : 'unlabeled';
-    const badgeText = isLabeled ? label : 'unlabeled';
-    return `
-      <div class="grid-item ${badgeClass}" onclick="openLargePreview('/${type === 'training' ? 'training-images' : 'inference-images'}/${img}')">
-        <img src="/${type === 'training' ? 'training-images' : 'inference-images'}/${img}?t=${Date.now()}" alt="${img}" onclick="event.stopPropagation(); openLargePreview('/${type === 'training' ? 'training-images' : 'inference-images'}/${img}')">
-        <div class="name">${img}</div>
-        <div class="label-badge ${badgeClass}">${badgeText}</div>
-        <button class="delete-btn" title="Delete" onclick="event.stopPropagation(); confirmDelete('${img}', '${type}')">&#215;</button>
-        <input type="text" class="inline-edit" value="${label || ''}" placeholder="Enter CAPTCHA..." 
-               onchange="saveLabel('${type}', '${img}', this.value)"
-               onkeypress="if(event.key === 'Enter') saveLabel('${type}', '${img}', this.value)"
-               ${isLabeled ? '' : 'style="opacity:0.5"'}
-        />
-      </div>
-    `;
-  }).join('');
+  const imgName = state.images[state.currentIndex];
+  const pred = state.predictions[imgName];
+  const userLabel = state.labels[imgName] || '';
+
+  trace('renderPrediction(' + imgName + '): pred=' + (pred ? pred.text : 'null') + ' conf=' + (pred ? Math.round(pred.confidence * 100) : 'n/a') + ' modelLoaded=' + state.modelLoaded);
+
+  if (!state.modelLoaded && !state.predictions[imgName]) {
+    predText.textContent = 'Loading model...';
+    predConf.textContent = 'Confidence: --%';
+    predDigits.innerHTML = '';
+    panel.classList.remove('hidden');
+    return;
+  }
+
+  if (!pred) {
+    predText.textContent = 'Ready';
+    predConf.textContent = 'Confidence: --%';
+    predDigits.innerHTML = '';
+    panel.classList.remove('hidden');
+    return;
+  }
+
+  predText.textContent = pred.text;
+  predConf.textContent = 'Confidence: ' + Math.round(pred.confidence * 100) + '%';
+
+  // Show per-digit confidence with win/loss vs user label
+  let html = '';
+  pred.digits.forEach((d, i) => {
+    const isCorrect = userLabel[i] === d.digit;
+    const cls = isCorrect ? 'ok' : (userLabel[i] ? 'err' : 'unknown');
+    html += '<span class="pred-digit ' + cls + '" title="Model: ' + d.digit + ' (' + Math.round(d.confidence * 100) + '%)">' + d.digit + '</span>';
+  });
+  predDigits.innerHTML = html;
+
+  panel.classList.remove('hidden');
 }
 
-async function saveLabel(type, image, label) {
-  label = label.trim().toUpperCase();
-  if (!label) return;
-  
-  const labels = type === 'training' ? trainingLabels : inferenceLabels;
-  labels[image] = label;
-  
+function updateWinLoss() {
+  if (state.mode !== 'inference') {
+    $el('stat-win').style.display = 'none';
+    $el('stat-loss').style.display = 'none';
+    $el('stat-acc').style.display = 'none';
+    $el('wl-stats').classList.add('hidden');
+    return;
+  }
+
+  const total = state.winLoss.total;
+  const correct = state.winLoss.correct;
+  const wrong = state.winLoss.wrong;
+  const acc = total > 0 ? Math.round((correct / total) * 100) : 0;
+
+  $el('stat-win').style.display = 'block';
+  $el('stat-loss').style.display = 'block';
+  $el('stat-acc').style.display = 'block';
+  $el('wl-stats').classList.remove('hidden');
+
+  $el('stat-win-val').textContent = correct;
+  $el('stat-loss-val').textContent = wrong;
+  $el('stat-acc-val').textContent = acc + '%';
+  $el('wl-total').textContent = total;
+  $el('wl-correct').textContent = correct;
+  $el('wl-wrong').textContent = wrong;
+  $el('wl-acc').textContent = acc + '%';
+}
+
+function recordWinLoss(isCorrect) {
+  if (state.mode !== 'inference') return;
+  state.winLoss.total += 1;
+  if (isCorrect) state.winLoss.correct += 1;
+  else state.winLoss.wrong += 1;
+  updateWinLoss();
+}
+
+// ============ Load ============
+async function load(mode) {
+  trace('load(' + mode + ') started');
   try {
-    const res = await fetch('/api/label', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image, label, type })
-    });
-    if (res.ok) {
-      if (type === 'training') trainingLabels = labels;
-      else inferenceLabels = labels;
-      updateStats(type);
-      renderGrid(type);
+    state.mode = mode;
+    const imagesRes = await apiGet('/api/' + mode + '-images');
+    const labelsRes = await apiGet('/api/' + (mode === 'inference' ? 'inference-labels' : 'labels'));
+    state.images = imagesRes || [];
+    state.labels = labelsRes || {};
+    state.currentIndex = 0;
+    state.started = true;
+    trace('Loaded ' + state.images.length + ' images, ' + Object.keys(state.labels).length + ' labels');
+    renderWelcome();
+    await renderLabeling();
+
+    // Preload model in background for inference mode
+    if (mode === 'inference' && !state.modelLoaded) {
+      loadModelJS().then(() => {
+        trace('Model preload complete');
+        renderPrediction();
+      }).catch(e => trace('Model preload failed: ' + e.message));
     }
+
+    trace('Render complete, started=' + state.started);
   } catch (e) {
-    console.error(e);
+    trace('load ERROR: ' + e.message);
+    showStatus('Failed to load images: ' + e.message, 'err');
   }
 }
 
-async function confirmDelete(image, type) {
-  pendingDelete = { image, type };
-  document.getElementById('delete-image-name').textContent = image;
-  document.getElementById('delete-confirm').value = '';
-  document.getElementById('delete-confirm-btn').disabled = true;
-  document.getElementById('delete-modal').classList.add('active');
-  
-  const input = document.getElementById('delete-confirm');
-  input.oninput = () => {
-    document.getElementById('delete-confirm-btn').disabled = input.value !== 'DELETE';
-  };
+// ============ Render welcome ============
+function renderWelcome() {
+  trace('renderWelcome()');
+  const total = state.images.length;
+  const labeled = Object.keys(state.labels).length;
+  const remaining = total - labeled;
+  const pct = total > 0 ? Math.round((labeled / total) * 100) : 0;
+
+  $el('stat-total').textContent = total;
+  $el('stat-labeled').textContent = labeled;
+  $el('stat-labeled').className = 'value ' + (labeled === total && total > 0 ? 'ok' : 'warn');
+  $el('stat-remaining').textContent = remaining;
+  $el('stat-pct').textContent = pct + '%';
+  $el('welcome-count').textContent = remaining;
+
+  // Wire buttons with addEventListener
+  const startBtn = $el('btn-start-training');
+  startBtn.onclick = null;
+  startBtn.addEventListener('click', () => { trace('Start training clicked'); load('training'); });
+
+  const infBtn = $el('btn-review-inference');
+  infBtn.onclick = null;
+  infBtn.addEventListener('click', () => { trace('Start inference clicked'); load('inference'); });
+
+  $el('btn-export').onclick = null;
+  $el('btn-export').addEventListener('click', () => exportLabels(state.mode));
+  $el('btn-exit').onclick = exitLabeling;
+  $el('btn-export-live').onclick = () => exportLabels(state.mode);
+  trace('Welcome buttons wired');
 }
 
-function closeDeleteModal() {
-  document.getElementById('delete-modal').classList.remove('active');
-  pendingDelete = { image: null, type: null };
+// ============ Render labeling screen ============
+async function renderLabeling() {
+  trace('renderLabeling() started=' + state.started);
+  if (!state.started) {
+    $el('welcome-screen').classList.remove('hidden');
+    $el('labeling-screen').classList.add('hidden');
+    trace('Showing welcome screen');
+    return;
+  }
+  $el('welcome-screen').classList.add('hidden');
+  $el('labeling-screen').classList.remove('hidden');
+  $el('labeling-screen').classList.add('active');
+  trace('Showing labeling screen');
+
+  const total = state.images.length;
+  const labeled = Object.keys(state.labels).length;
+  const remaining = total - labeled;
+  const pct = total > 0 ? Math.round((labeled / total) * 100) : 0;
+
+  $el('stat-total').textContent = total;
+  $el('stat-labeled').textContent = labeled;
+  $el('stat-labeled').className = 'value ' + (labeled === total && total > 0 ? 'ok' : 'warn');
+  $el('stat-remaining').textContent = remaining;
+  $el('stat-pct').textContent = pct + '%';
+
+  $el('progress-text').textContent = 'Image ' + (state.currentIndex + 1) + ' of ' + total;
+  $el('mode-text').textContent = state.mode.charAt(0).toUpperCase() + state.mode.slice(1);
+  $el('progress-fill').style.width = pct + '%';
+
+  await renderCurrentImage();
+  renderPrediction();
+  updateWinLoss();
 }
 
-async function executeDelete() {
-  if (!pendingDelete.image) return;
+// Render the current image + input
+async function renderCurrentImage() {
+  trace('renderCurrentImage() index=' + state.currentIndex + ' total=' + state.images.length);
+  const imgName = state.images[state.currentIndex];
+  const label = state.labels[imgName] || '';
+  const isLabeled = !!label;
+
+  $el('captcha-img').src = '/' + state.mode + '-images/' + imgName + '?t=' + Date.now();
+  $el('captcha-filename').textContent = imgName;
+  $el('current-label-badge').textContent = isLabeled ? 'Already labeled: ' + label : 'Unlabeled';
+  $el('current-label-badge').style.color = isLabeled ? '#166534' : '#92400e';
+
+  const input = $el('captcha-input');
+  input.value = label;
+  input.disabled = false;
+  input.focus();
+
+  $el('btn-prev').disabled = state.currentIndex === 0;
+  $el('btn-next').disabled = false;
+
+  // Prefetch prediction for inference mode — wait for image to load first
+  if (state.mode === 'inference') {
+    await new Promise((resolve) => {
+      const imgEl = $el('captcha-img');
+      if (imgEl.complete && imgEl.naturalWidth > 0) {
+        resolve();
+      } else {
+        imgEl.onload = resolve;
+        imgEl.onerror = resolve;
+      }
+    });
+    await predictCurrentImage();
+    renderPrediction();
+  }
+
+  trace('Image rendered: ' + imgName);
+}
+
+// ============ Actions ============
+function showStatus(msg, kind) {
+  const el = $el('status');
+  el.textContent = msg;
+  el.className = 'status ' + kind;
+  el.style.display = 'block';
+}
+function hideStatus() { $el('status').style.display = 'none'; }
+
+async function saveAndAdvance(delta) {
+  const imgName = state.images[state.currentIndex];
+  const input = $el('captcha-input');
+  const label = input.value.trim().toUpperCase();
+  if (!label) {
+    showStatus('Please enter digits first', 'err');
+    input.focus();
+    return;
+  }
+
   try {
-    const res = await fetch('/api/image', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image: pendingDelete.image, type: pendingDelete.type, confirm: true })
-    });
-    if (res.ok) {
-      closeDeleteModal();
-      await loadData(pendingDelete.type);
-      renderGrid(pendingDelete.type);
-      updateStats(pendingDelete.type);
+    await apiPost('/api/label', { image: imgName, label, type: state.mode });
+    state.labels[imgName] = label;
+
+    // Record win/loss in inference mode
+    if (state.mode === 'inference') {
+      const pred = state.predictions[imgName];
+      if (pred) {
+        const isCorrect = pred.text === label;
+        recordWinLoss(isCorrect);
+      }
     }
+
+    state.currentIndex += delta;
+    if (state.currentIndex >= state.images.length) state.currentIndex = state.images.length - 1;
+    if (state.currentIndex < 0) state.currentIndex = 0;
+    await renderLabeling();
+    showStatus('Saved: ' + label, 'ok');
+    setTimeout(hideStatus, 1200);
   } catch (e) {
-    console.error(e);
-  }
-  pendingDelete = { image: null, type: null };
-}
-
-function confirmReset(type) {
-  const labels = type === 'training' ? trainingLabels : inferenceLabels;
-  const count = Object.keys(labels).length;
-  document.getElementById('reset-count').textContent = count;
-  
-  if (type === 'training') {
-    document.getElementById('reset-confirm1').value = '';
-    document.getElementById('reset-confirm2').value = '';
-    document.getElementById('reset-confirm-btn').disabled = true;
-    document.getElementById('reset-modal').classList.add('active');
-    
-    const i1 = document.getElementById('reset-confirm1');
-    const i2 = document.getElementById('reset-confirm2');
-    const btn = document.getElementById('reset-confirm-btn');
-    
-    const check = () => {
-      btn.disabled = !(i1.value === 'RESET' && i2.value === 'DELETE_ALL');
-    };
-    i1.oninput = check;
-    i2.oninput = check;
-  } else {
-    document.getElementById('resetall-confirm1').value = '';
-    document.getElementById('resetall-confirm2').value = '';
-    document.getElementById('resetall-confirm3').value = '';
-    document.getElementById('resetall-confirm-btn').disabled = true;
-    document.getElementById('reset-all-modal').classList.add('active');
-    
-    const c1 = document.getElementById('resetall-confirm1');
-    const c2 = document.getElementById('resetall-confirm2');
-    const c3 = document.getElementById('resetall-confirm3');
-    const btn = document.getElementById('resetall-confirm-btn');
-    
-    const checkAll = () => {
-      btn.disabled = !(c1.value === 'WIPE' && c2.value === 'EVERYTHING' && c3.value === 'NOW');
-    };
-    c1.oninput = checkAll;
-    c2.oninput = checkAll;
-    c3.oninput = checkAll;
+    trace('save ERROR: ' + e.message);
+    showStatus('Save failed — is the server running?', 'err');
   }
 }
 
-function closeResetModal() {
-  document.getElementById('reset-modal').classList.remove('active');
+async function skip() {
+  state.currentIndex += 1;
+  if (state.currentIndex >= state.images.length) state.currentIndex = state.images.length - 1;
+  if (state.currentIndex < 0) state.currentIndex = 0;
+  await renderLabeling();
 }
 
-function closeResetAllModal() {
-  document.getElementById('reset-all-modal').classList.remove('active');
+async function exitLabeling() {
+  state.started = false;
+  trace('Exit labeling');
+  await renderLabeling();
 }
 
-async function executeReset() {
-  const c1 = document.getElementById('reset-confirm1').value;
-  const c2 = document.getElementById('reset-confirm2').value;
-  if (c1 !== 'RESET' || c2 !== 'DELETE_ALL') return;
-  
-  try {
-    const res = await fetch('/api/reset', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type: 'training', confirm1: c1, confirm2: c2 })
-    });
-    if (res.ok) {
-      closeResetModal();
-      trainingLabels = {};
-      updateStats('training');
-      renderGrid('training');
-    }
-  } catch (e) {
-    console.error(e);
+// ============ Wiring ============
+$el('btn-next').addEventListener('click', () => saveAndAdvance(1));
+$el('btn-prev').addEventListener('click', () => saveAndAdvance(-1));
+$el('btn-skip').addEventListener('click', skip);
+
+$el('captcha-input').addEventListener('keypress', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    saveAndAdvance(1);
   }
-}
-
-async function executeResetAll() {
-  const c1 = document.getElementById('resetall-confirm1').value;
-  const c2 = document.getElementById('resetall-confirm2').value;
-  const c3 = document.getElementById('resetall-confirm3').value;
-  if (c1 !== 'WIPE' || c2 !== 'EVERYTHING' || c3 !== 'NOW') return;
-  
-  try {
-    const res = await fetch('/api/reset-all', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ confirm1: c1, confirm2: c2, confirm3: c3 })
-    });
-    if (res.ok) {
-      closeResetAllModal();
-      trainingLabels = {};
-      inferenceLabels = {};
-      updateStats('training');
-      updateStats('inference');
-      renderGrid('training');
-      renderGrid('inference');
-    }
-  } catch (e) {
-    console.error(e);
-  }
-}
-
-async function exportLabels(type) {
-  const res = await fetch(`/api/export/${type}`);
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = type === 'inference' ? 'inference-labels.json' : 'labels.json';
-  a.click();
-}
-
-async function uploadImages(type, files) {
-  if (!files || files.length === 0) return;
-  const formData = new FormData();
-  for (const file of files) {
-    formData.append('images', file);
-  }
-  formData.append('type', type);
-  
-  try {
-    const res = await fetch('/api/upload', {
-      method: 'POST',
-      body: formData
-    });
-    if (res.ok) {
-      await loadData(type);
-      renderGrid(type);
-      updateStats(type);
-    }
-  } catch (e) {
-    console.error(e);
-  }
-}
-
-function openLargePreview(src) {
-  document.getElementById('large-preview-img').src = src;
-  document.getElementById('large-preview').classList.add('active');
-}
-
-function closeLargePreview() {
-  document.getElementById('large-preview').classList.remove('active');
-}
-
-// Close modals on outside click
-document.getElementById('reset-modal').addEventListener('click', (e) => {
-  if (e.target === document.getElementById('reset-modal')) closeResetModal();
 });
-document.getElementById('reset-all-modal').addEventListener('click', (e) => {
-  if (e.target === document.getElementById('reset-all-modal')) closeResetAllModal();
-});
-document.getElementById('delete-modal').addEventListener('click', (e) => {
-  if (e.target === document.getElementById('delete-modal')) closeDeleteModal();
-});
-document.getElementById('large-preview').addEventListener('click', (e) => {
-  if (e.target === document.getElementById('large-preview')) closeLargePreview();
-});
 
-// Keyboard shortcuts
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    closeResetModal();
-    closeResetAllModal();
-    closeDeleteModal();
-    closeLargePreview();
-  }
+  if (!state.started) return;
+  if (e.key === 'Enter' && document.activeElement.id === 'captcha-input') return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); saveAndAdvance(1); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); saveAndAdvance(-1); }
+  if (e.key === 's' || e.key === 'S') { e.preventDefault(); skip(); }
+  if (e.key === 'Escape') { e.preventDefault(); exitLabeling(); }
 });
 
-init();
+// ============ Export ============
+async function exportLabels(mode) {
+  try {
+    trace('Exporting ' + mode + ' labels');
+    const res = await fetch('/api/export/' + mode, { cache: 'no-cache' });
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = mode === 'inference' ? 'inference-labels.json' : 'labels.json';
+    a.click();
+  } catch (e) {
+    trace('export ERROR: ' + e.message);
+    showStatus('Export failed', 'err');
+  }
+}
+
+// ============ Error safety net ============
+window.onerror = (msg, url, line, col, err) => {
+  trace('GLOBAL ERROR: ' + msg + ' at ' + url + ':' + line + ':' + col);
+  return true;
+};
+window.addEventListener('unhandledrejection', (e) => {
+  trace('UNHANDLED REJECTION: ' + e.reason);
+  e.preventDefault();
+});
+
+// ============ Init ============
+trace('Calling init render');
+renderWelcome();
+renderLabeling();
+
+// Check if model has been trained (model.json exists)
+async function checkModelTrained() {
+  try {
+    const res = await fetch('/model/model.json', { method: 'HEAD', cache: 'no-cache' });
+    if (res.ok) {
+      state.modelLoaded = true;
+      trace('Model file found - training complete!');
+      showStatus('Model trained! Ready for inference predictions.', 'ok');
+      setTimeout(hideStatus, 5000);
+    }
+  } catch (e) {
+    // Model not yet trained - silent
+  }
+}
+checkModelTrained();
+trace('Init done');
 </script>
 </body>
 </html>

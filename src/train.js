@@ -1,52 +1,115 @@
 // Training script for custom GST CAPTCHA solver
-// Uses Jimp (pure JS image processing) + @tensorflow/tfjs (pure JS training)
+// Uses Jimp (pure JS image processing) + @tensorflow/tfjs-node-gpu (CUDA 11 + cuDNN 8)
 // Trains a digit classifier CNN, saves as tfjs model for browser inference
 
-const tf = require('@tensorflow/tfjs');
-const Jimp = require('jimp');
-const fs = require('fs');
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+// Make TensorFlow's native DLL and CUDA 11/cuDNN 8 runtime discoverable on Windows.
+// CUDA libraries come from the pip wheels unpacked to tools\cuda11-py (no system CUDA needed).
+const projectRoot = path.join(__dirname, '..');
+const cudaBase = process.env.CUDA11_HOME || path.join(os.homedir(), 'tools', 'cuda11-py', 'nvidia');
+const cudaDirs = ['cublas', 'cuda_nvcc', 'cuda_nvrtc', 'cuda_runtime', 'cudnn', 'cufft', 'curand', 'cusolver', 'cusparse']
+  .map((name) => path.join(cudaBase, name, 'bin'))
+  .filter((dir) => fs.existsSync(dir));
+const nativeDirs = [
+  ...cudaDirs,
+  path.join(projectRoot, 'node_modules', '@tensorflow', 'tfjs-node-gpu', 'deps', 'lib'),
+].filter((dir) => fs.existsSync(dir));
+process.env.PATH = nativeDirs.join(path.delimiter) + path.delimiter + process.env.PATH;
+
+const tf = require('@tensorflow/tfjs');
+require('@tensorflow/tfjs-node-gpu');
+const Jimp = require('jimp');
 
 const LABELS_FILE = './labels.json';
 const TRAINING_DIR = './training-images';
 const MODEL_DIR = './public/model';
 
-function segmentDigits(img, label) {
-  const width = img.getWidth();
-  const height = img.getHeight();
-
-  // Find columns that have dark pixels
-  const colHasDark = new Array(width).fill(false);
-  img.scan(0, 0, width, height, (x, y, idx) => {
-    if (img.bitmap.data[idx] < 128) colHasDark[x] = true;
-  });
-
-  // Group contiguous columns into digit regions
-  const regions = [];
-  let inRegion = false;
-  let start = 0;
-  for (let x = 0; x < width; x++) {
-    if (colHasDark[x] && !inRegion) {
-      inRegion = true;
-      start = x;
-    } else if (!colHasDark[x] && inRegion) {
-      inRegion = false;
-      regions.push([start, x - 1]);
+// Match browser preprocessing in public/inference.js.
+// The CAPTCHA has a wavy 1px grid + gray gradient background + red line over pure-black
+// digits. Keep only near-black pixels, then 2x2 morphological opening removes the thin
+// grid lines while keeping the thicker digit strokes.
+function preprocessInk(img) {
+  const w = img.bitmap.width;
+  const h = img.bitmap.height;
+  const d = img.bitmap.data;
+  const ink = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const r = d[i], g = d[i + 1], b = d[i + 2];
+      ink[y * w + x] = (x >= 3 && x <= w - 4 && y >= 3 && y <= h - 4 && r < 40 && g < 40 && b < 40) ? 1 : 0;
     }
   }
-  if (inRegion) regions.push([start, width - 1]);
+  const er = new Uint8Array(w * h);
+  for (let y = 0; y < h - 1; y++) {
+    for (let x = 0; x < w - 1; x++) {
+      if (ink[y * w + x] && ink[y * w + x + 1] && ink[(y + 1) * w + x] && ink[(y + 1) * w + x + 1]) {
+        er[y * w + x] = 1;
+      }
+    }
+  }
+  const op = new Uint8Array(w * h);
+  for (let y = 0; y < h - 1; y++) {
+    for (let x = 0; x < w - 1; x++) {
+      if (er[y * w + x]) {
+        op[y * w + x] = 1;
+        op[y * w + x + 1] = 1;
+        op[(y + 1) * w + x] = 1;
+        op[(y + 1) * w + x + 1] = 1;
+      }
+    }
+  }
+  return { w, h, op };
+}
 
-  // Extract each digit region
+function segmentDigits(img, label) {
+  const { w, h, op } = preprocessInk(img);
+
+  // Bounding box of digit ink
+  let minx = w, maxx = -1, miny = h, maxy = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (op[y * w + x]) {
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
+      }
+    }
+  }
+  if (maxx < minx) {
+    // No ink found: fall back to full width
+    minx = 3; maxx = w - 4; miny = 3; maxy = h - 4;
+  }
+
+  // Digits touch horizontally, so split the bbox into 6 equal-width slots
+  const numDigits = 6;
+  const bw = maxx - minx + 1;
+  const bh = maxy - miny + 1;
   const digits = [];
-  for (let i = 0; i < regions.length; i++) {
-    const [x0, x1] = regions[i];
-    const digitW = x1 - x0 + 1;
+  for (let i = 0; i < numDigits; i++) {
+    const x0 = minx + Math.floor(i * bw / numDigits);
+    const x1 = minx + Math.floor((i + 1) * bw / numDigits);
+    const sw = Math.max(1, x1 - x0);
 
-    const digitImg = img.crop(x0, 0, digitW, height);
+    const slot = new Jimp.Jimp({ width: sw, height: bh, color: 0xFFFFFFFF });
+    for (let y = 0; y < bh; y++) {
+      for (let x = 0; x < sw; x++) {
+        if (op[(miny + y) * w + (x0 + x)]) {
+          const idx = (y * sw + x) * 4;
+          slot.bitmap.data[idx] = 0;
+          slot.bitmap.data[idx + 1] = 0;
+          slot.bitmap.data[idx + 2] = 0;
+        }
+      }
+    }
 
     // Resize to 28x28
-    const resized = digitImg.clone();
-    resized.resize(28, 28);
+    const resized = slot.clone();
+    resized.resize({ w: 28, h: 28 });
 
     // Get label digit for this position
     const labelDigit = parseInt(label[i], 10);
@@ -73,10 +136,10 @@ function augmentDigit(img, label, count = 20) {
     const scale = 0.9 + Math.random() * 0.2;
     const newW = Math.round(28 * scale);
     const newH = Math.round(28 * scale);
-    clone.resize(newW, newH);
+    clone.resize({ w: newW, h: newH });
 
     // Random shift by pasting onto a larger canvas then cropping
-    const canvas = new Jimp(28, 28, 0xFFFFFFFF); // white background
+    const canvas = new Jimp.Jimp({ width: 28, height: 28, color: 0xFFFFFFFF }); // white background
     const dx = Math.floor(Math.random() * 7) - 3;
     const dy = Math.floor(Math.random() * 7) - 3;
     canvas.composite(clone, dx, dy);
@@ -88,8 +151,8 @@ function augmentDigit(img, label, count = 20) {
 }
 
 function imgToTensor(jimpImg) {
-  const width = jimpImg.getWidth();
-  const height = jimpImg.getHeight();
+  const width = jimpImg.bitmap.width;
+  const height = jimpImg.bitmap.height;
   const values = new Float32Array(width * height);
 
   jimpImg.scan(0, 0, width, height, (x, y, idx) => {
@@ -162,7 +225,7 @@ async function main() {
       continue;
     }
 
-    const img = await Jimp.read(path.join(TRAINING_DIR, file));
+    const img = await Jimp.Jimp.read(path.join(TRAINING_DIR, file));
     const digits = segmentDigits(img, label);
     console.log(`${file}: label="${label}", segmented ${digits.length} digits`);
 
@@ -182,16 +245,20 @@ async function main() {
   }
 
   // Build tensors
-  const xs = tf.stack(allDigits.map(d => imgToTensor(d.img).squeeze()));
+  const xs = tf.stack(allDigits.map(d => imgToTensor(d.img).squeeze())).reshape([-1, 28, 28, 1]);
   const ys = tf.oneHot(tf.tensor1d(allDigits.map(d => d.label), 'int32'), 10);
 
   // Train/val split (80/20)
   const numSamples = xs.shape[0];
-  const indices = tf.util.shuffle(tf.range(numSamples));
+  const indices = Array.from({ length: numSamples }, (_, i) => i);
+  // Fisher-Yates shuffle
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
   const trainSize = Math.floor(numSamples * 0.8);
-
-  const trainIndices = indices.slice([0], [trainSize]);
-  const valIndices = indices.slice([trainSize], [numSamples - trainSize]);
+  const trainIndices = tf.tensor1d(indices.slice(0, trainSize), 'int32');
+  const valIndices = tf.tensor1d(indices.slice(trainSize), 'int32');
 
   const trainX = tf.gather(xs, trainIndices);
   const trainY = tf.gather(ys, trainIndices);
@@ -216,13 +283,26 @@ async function main() {
   // Save model for browser (tfjs format)
   fs.mkdirSync(MODEL_DIR, { recursive: true });
   await model.save(`file://${MODEL_DIR}`);
+
+  // Normalize weights filename so browser model.json manifest matches the file
+  const modelJsonPath = path.join(MODEL_DIR, 'model.json');
+  const modelJson = JSON.parse(fs.readFileSync(modelJsonPath, 'utf8'));
+  const targetWeightName = 'gst-captcha-model.weights.bin';
+  for (const group of modelJson.weightsManifest || []) {
+    const oldNames = group.paths;
+    if (oldNames.length === 1 && oldNames[0] !== targetWeightName) {
+      fs.renameSync(path.join(MODEL_DIR, oldNames[0]), path.join(MODEL_DIR, targetWeightName));
+      group.paths = [targetWeightName];
+    }
+  }
+  fs.writeFileSync(modelJsonPath, JSON.stringify(modelJson, null, 2));
   console.log(`Model saved to ${MODEL_DIR}`);
 
   // Cleanup
   xs.dispose(); ys.dispose();
   trainX.dispose(); trainY.dispose();
   valX.dispose(); valY.dispose();
-  trainIndices.dispose(); valIndices.dispose(); indices.dispose();
+  trainIndices.dispose(); valIndices.dispose();
 
   console.log('Training complete!');
 }
